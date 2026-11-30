@@ -162,7 +162,7 @@ class FdScheduledDeactivationsTest < ActionDispatch::IntegrationTest
 
   test "case ban with a start opens a scheduled guard on the case" do
     post fd_case_actions_path(@kase), params: {
-      type_key: "temp_ban", target_user_id: MEMBER, reason: "raid next week",
+      type_key: "temp_ban", target_user_ids: [MEMBER], reason: "raid next week",
       starts_on: starts.to_date.iso8601, starts_time: "14:00",
       expires_on: (starts + 7.days).to_date.iso8601
     }
@@ -176,7 +176,7 @@ class FdScheduledDeactivationsTest < ActionDispatch::IntegrationTest
 
   test "case ban with a past start logs nothing" do
     post fd_case_actions_path(@kase), params: {
-      type_key: "perma_ban", target_user_id: MEMBER, reason: "raid", starts_on: 1.day.ago.to_date.iso8601
+      type_key: "perma_ban", target_user_ids: [MEMBER], reason: "raid", starts_on: 1.day.ago.to_date.iso8601
     }
 
     assert_empty @kase.actions
@@ -186,7 +186,7 @@ class FdScheduledDeactivationsTest < ActionDispatch::IntegrationTest
   test "case ban with a start for a member already scheduled logs nothing" do
     scheduled!
     post fd_case_actions_path(@kase), params: {
-      type_key: "perma_ban", target_user_id: MEMBER, reason: "raid", starts_on: starts.to_date.iso8601
+      type_key: "perma_ban", target_user_ids: [MEMBER], reason: "raid", starts_on: starts.to_date.iso8601
     }
 
     assert_empty @kase.actions
@@ -195,7 +195,7 @@ class FdScheduledDeactivationsTest < ActionDispatch::IntegrationTest
 
   test "case warning ignores a start" do
     post fd_case_actions_path(@kase), params: {
-      type_key: "warning", target_user_id: MEMBER, reason: "rude", starts_on: starts.to_date.iso8601
+      type_key: "warning", target_user_ids: [MEMBER], reason: "rude", starts_on: starts.to_date.iso8601
     }
 
     assert_equal 1, @kase.actions.count

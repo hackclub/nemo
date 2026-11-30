@@ -14,6 +14,12 @@ class Fd::ActionEchoTest < ActiveSupport::TestCase
     assert_equal "Warning, DM logged on <@USUB>: kept at it", body
   end
 
+  test "body_for with several targets names each once" do
+    body = Fd::ActionEcho.body_for([action, action(type_key: "dm"), action(target_user_id: "UOTHER"),
+                                    action(type_key: "dm", target_user_id: "UOTHER")])
+    assert_equal "Warning, DM logged on <@USUB>, <@UOTHER>: kept at it", body
+  end
+
   test "body_for without target_user_id names a thread" do
     body = Fd::ActionEcho.body_for(action(target_user_id: nil))
     assert_equal "Warning logged on a thread: kept at it", body

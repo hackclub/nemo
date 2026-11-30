@@ -9,7 +9,7 @@ class FdActionGroupsTest < ActionDispatch::IntegrationTest
 
   def log(**params)
     post fd_case_actions_path(@kase), params: {
-      type_key: "warning", target_user_id: "USUB", reason: "kept at it after being asked to stop"
+      type_key: "warning", target_user_ids: ["USUB"], reason: "kept at it after being asked to stop"
     }.merge(params)
   end
 

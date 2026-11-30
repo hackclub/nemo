@@ -61,10 +61,10 @@ class FdActionThreadLockTest < ActionDispatch::IntegrationTest
     assert_no_match(/now on this case/, flash[:notice].to_s)
   end
 
-  test "action create with a lock ignores target_user_id and keeps subject_user_ids" do
+  test "action create with a lock ignores target_user_ids and keeps subject_user_ids" do
     guard = lock!
     subject_ids = @kase.subject_user_ids.sort
-    log(thread_guard_id: guard.id, target_user_id: "UNEW")
+    log(thread_guard_id: guard.id, target_user_ids: ["UNEW"])
 
     assert_nil actions.sole.target_user_id
     assert_equal subject_ids, @kase.reload.subject_user_ids.sort

@@ -14,9 +14,8 @@ export default class extends Controller {
     const form = this.element.querySelector("form")
     if (!frame || !form) return
 
-    const params = new URLSearchParams({
-      target_user_id: new FormData(form).get("target_user_id") ?? ""
-    })
+    const targets = new FormData(form).getAll("target_user_ids[]")
+    const params = new URLSearchParams({ target_user_id: targets.length === 1 ? targets[0] : "" })
     frame.src = `${this.urlValue}?${params}`
     frame.reload()
   }
@@ -72,7 +71,8 @@ export default class extends Controller {
 
     if (this.hasDeactivationTarget) {
       this.deactivationTarget.hidden = !deactivates
-      const name = this.targetName() || "the account"
+      const count = this.targetCount()
+      const name = count > 1 ? `${count} accounts` : this.targetName() || "the account"
       this.deactivationTarget.textContent = start ? `Deactivates ${name} on ${start}` : `Deactivates ${name}`
     }
     if (this.hasSubmitTarget) {
@@ -92,6 +92,12 @@ export default class extends Controller {
 
   selectedKind() {
     return this.element.querySelector('select[name="type_key"]')?.selectedOptions[0]
+  }
+
+  targetCount() {
+    if (!this.hasTargetFieldsTarget) return 0
+
+    return this.targetFieldsTarget.querySelectorAll(".token").length
   }
 
   targetName() {

@@ -56,7 +56,7 @@ class FdActionStandingTest < ActionDispatch::IntegrationTest
     other = make_case
     guard = guard!(case_id: other.id)
     post fd_case_actions_path(@kase),
-      params: { standing_guard_id: guard.id, target_user_id: "USUB" }
+      params: { standing_guard_id: guard.id, target_user_ids: ["USUB"] }
     get_standing
 
     assert_select %(input[name="standing_guard_id"][value="#{guard.id}"][disabled])
@@ -156,7 +156,7 @@ class FdActionStandingTest < ActionDispatch::IntegrationTest
     get fd_case_path(@kase, do: "action")
     body = response.body
 
-    assert_operator body.index('data-combobox-name-value="target_user_id"'), :<,
+    assert_operator body.index('data-combobox-name-value="target_user_ids[]"'), :<,
       body.index('id="action-standing"')
     assert_operator body.index('id="action-standing"'), :<,
       body.index('data-action-standing-target="fields"')

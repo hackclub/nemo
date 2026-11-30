@@ -13,9 +13,10 @@ module Fd
     def self.body_for(actions)
       actions = Array(actions)
       action = actions.first
-      target = action.targets_member? ? "<@#{action.target_user_id}>" : "a thread"
-      label = actions.map do |one|
-        FdHelper::ACTION_LABELS.fetch(one.type_key) { one.type_key.tr("_", " ").capitalize }
+      member_ids = actions.select(&:targets_member?).map(&:target_user_id).uniq
+      target = member_ids.any? ? member_ids.map { |user_id| "<@#{user_id}>" }.join(", ") : "a thread"
+      label = actions.map(&:type_key).uniq.map do |key|
+        FdHelper::ACTION_LABELS.fetch(key) { key.tr("_", " ").capitalize }
       end.join(", ")
       lines = ["#{label} logged on #{target}"]
       lines[-1] += ": #{action.reason}" if action.reason.presence

@@ -19,7 +19,7 @@ class FdResolutionsTest < ActionDispatch::IntegrationTest
 
   def act(**params)
     post fd_case_actions_path(@kase), params: {
-      type_key: "warning", target_user_id: "USUB", reason: "would not let it go"
+      type_key: "warning", target_user_ids: ["USUB"], reason: "would not let it go"
     }.merge(params)
   end
 
@@ -125,9 +125,9 @@ class FdResolutionsTest < ActionDispatch::IntegrationTest
     assert_match(/Select an action/, flash[:alert])
   end
 
-  test "action create with blank target_user_id does not close the case" do
+  test "action create with blank target_user_ids does not close the case" do
     sign_in_as(@me)
-    act(target_user_id: "")
+    act(target_user_ids: [""])
     assert_nil @kase.reload.resolved_at
   end
 

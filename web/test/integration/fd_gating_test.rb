@@ -44,7 +44,7 @@ class FdGatingTest < ActionDispatch::IntegrationTest
     override_capability!("firefighter", "case.act", false, by: "UME")
 
     post fd_case_resolution_path(kase), params: { outcome: "report", type_key: "temp_ban",
-      target_user_id: "USUB" }
+      target_user_ids: ["USUB"] }
 
     assert_equal 0, Fd::Action.where(case_id: kase.id).count
     assert_not kase.reload.resolved?

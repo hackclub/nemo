@@ -8,7 +8,7 @@ class FdActionsTest < ActionDispatch::IntegrationTest
 
   def log(**params)
     post fd_case_actions_path(@kase), params: {
-      type_key: "warning", target_user_id: "USUB", reason: "kept at it after being asked to stop"
+      type_key: "warning", target_user_ids: ["USUB"], reason: "kept at it after being asked to stop"
     }.merge(params)
   end
 
@@ -250,9 +250,9 @@ class FdActionsTest < ActionDispatch::IntegrationTest
     assert_match(/is not a date/, flash[:alert])
   end
 
-  test "create action with array target_user_id redirects with a member id alert" do
+  test "create action with a hash target_user_ids redirects with a member id alert" do
     sign_in_as(@me)
-    log(target_user_id: ["USUB"])
+    log(target_user_ids: { "0" => "USUB" })
 
     assert_response :redirect
     assert_equal 0, actions.count
@@ -272,7 +272,7 @@ class FdActionsTest < ActionDispatch::IntegrationTest
     sign_in_as(@me)
     assert_not_includes @kase.subject_user_ids, "UNEW"
 
-    log(target_user_id: "UNEW")
+    log(target_user_ids: ["UNEW"])
 
     assert_includes @kase.reload.subject_user_ids, "UNEW"
     assert_match(/@UNEW added to case/, flash[:notice])
@@ -291,7 +291,7 @@ class FdActionsTest < ActionDispatch::IntegrationTest
 
   test "create action refused for a blank reason does not add the target as subject" do
     sign_in_as(@me)
-    log(target_user_id: "UNEW", reason: "  ")
+    log(target_user_ids: ["UNEW"], reason: "  ")
 
     assert_equal 0, actions.count
     assert_not_includes @kase.reload.subject_user_ids, "UNEW"

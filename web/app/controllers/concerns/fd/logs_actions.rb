@@ -5,11 +5,13 @@ module Fd
     NEEDS_CHANNEL = Action::NEEDS_CHANNEL
     TAKES_CHANNEL = Action::TAKES_CHANNEL
     MEMBER_ID = /\A[UW][A-Z0-9]{2,}\z/
+    MAX_TARGETS = 20
 
     private
 
-    def target_user_id
-      params[:target_user_id].to_s.strip
+    def target_user_ids
+      @target_user_ids ||= Array(params[:target_user_ids]).map { |user_id| user_id.to_s.strip }
+        .compact_blank.uniq
     end
 
     def channel_id
@@ -35,16 +37,18 @@ module Fd
     def action_error(kase)
       return "Select an action" unless FdHelper::ACTION_LABELS.key?(type_key)
       return thread_lock_error(kase) if Action.from_thread_lock?(type_key)
-      return "Select a target" if target_user_id.blank?
-      return "#{target_user_id} is not a member id" unless target_user_id.match?(MEMBER_ID)
+      return "Select a target" if target_user_ids.empty?
+      return "Select at most #{MAX_TARGETS} targets" if target_user_ids.size > MAX_TARGETS
+
+      invalid = target_user_ids.find { |user_id| !user_id.match?(MEMBER_ID) }
+      return "#{invalid} is not a member id" if invalid
       return "Not permitted to log #{type_name}" if deactivates? && !may_deactivate?
       return expiry_error if expiry_error
       return "#{type_name} needs an end date or duration" if NEEDS_EXPIRY.include?(type_key) && expiry.nil?
       start_error = start_time.last || StartTime.error(starts_at, expiry)
       return start_error if start_error
-      if starts_at && MemberGuard.scheduled.exists?(subject_id: target_user_id)
-        return "#{target_user_id} already has a scheduled deactivation"
-      end
+      scheduled = starts_at && MemberGuard.scheduled.where(subject_id: target_user_ids).pick(:subject_id)
+      return "#{scheduled} already has a scheduled deactivation" if scheduled
       if NEEDS_CHANNEL.include?(type_key) && channel_id.blank?
         return "#{type_name} needs a channel"
       end
@@ -58,7 +62,7 @@ module Fd
       nil
     end
 
-    def log_action(kase, performed_at)
+    def log_action(kase, performed_at, target_user_id)
       Action.create!(
         case_id: kase.id,
         type_key: type_key,
@@ -134,9 +138,9 @@ module Fd
 
     def existing_guard
       guard_id = params[:standing_guard_id].to_s.presence
-      return nil if guard_id.nil?
+      return nil if guard_id.nil? || !target_user_ids.one?
 
-      MemberGuard.active.for_subject(target_user_id).find_by(id: guard_id)
+      MemberGuard.active.for_subject(target_user_ids.first).find_by(id: guard_id)
     end
 
     def guard_channel(type_key)

@@ -17,25 +17,27 @@ module Fd
           alert: (error unless flash[:field_error]))
       end
 
-      subject_added = false
+      subjects_added = []
       thread_attached = lock&.orphaned?
       echo = nil
-      opened_guard = nil
+      opened_guards = []
       logged = []
       resolved = false
       writing do
-        subject_added = add_target_subject(kase) unless lock
+        subjects_added = lock ? [] : target_user_ids.select { |user_id| add_target_subject(kase, user_id) }
         if guard
           attach_existing_guard(kase, guard)
         elsif lock
           audit(log_thread_lock(kase, lock), "performed")
         else
-          action = log_action(kase, Time.current)
-          audit(action, "performed")
-          opened_guard = enforce(kase, action)
-          added = action.log_additional!(additional_type_keys)
-          added.each { |one| audit(one, "performed") }
-          logged = [action, *added]
+          target_user_ids.each do |user_id|
+            action = log_action(kase, Time.current, user_id)
+            audit(action, "performed")
+            opened_guards << enforce(kase, action)
+            added = action.log_additional!(additional_type_keys)
+            added.each { |one| audit(one, "performed") }
+            logged.concat([action, *added])
+          end
           echo = ActionEcho.write!(kase, logged, by: current_account.user_id)
         end
         if resolve_case?
@@ -47,8 +49,8 @@ module Fd
 
       redirect_to fd_case_path(kase, tab: "actions"),
         notice: notice_for(kase, guard: guard, lock: lock, thread_attached: thread_attached,
-          subject_added: subject_added, resolved: resolved, logged: logged,
-          deactivation: opened_guard&.deactivation? ? opened_guard : nil)
+          subjects_added: subjects_added, resolved: resolved, logged: logged,
+          deactivations: opened_guards.compact.select(&:deactivation?))
     end
 
     def update
@@ -97,13 +99,13 @@ module Fd
       nil
     end
 
-    def notice_for(kase, guard:, lock:, thread_attached:, subject_added:, resolved:, logged:, deactivation:)
+    def notice_for(kase, guard:, lock:, thread_attached:, subjects_added:, resolved:, logged:, deactivations:)
       message = if guard
         attached_notice(kase, guard)
       elsif lock
         locked_notice(kase, thread_attached)
       else
-        logged_notice(kase, subject_added, deactivation, logged)
+        logged_notice(kase, subjects_added, deactivations, logged)
       end
       resolved ? "#{message} · case resolved" : message
     end
@@ -119,8 +121,7 @@ module Fd
       true
     end
 
-    def add_target_subject(kase)
-      return false if target_user_id.blank?
+    def add_target_subject(kase, target_user_id)
       return false if kase.subject_user_ids.include?(target_user_id)
 
       ActiveRecord::Base.transaction(requires_new: true) do
@@ -131,10 +132,12 @@ module Fd
       false
     end
 
-    def deactivation_note(guard)
-      return "deactivation queued" unless guard.scheduled?
+    def deactivation_note(guards)
+      guard = guards.first
+      noun = guards.one? ? "deactivation" : "#{guards.size} deactivations"
+      return "#{noun} queued" unless guard.scheduled?
 
-      "deactivation starts #{ShortDate.starting(guard.starts_at)}"
+      "#{noun} #{guards.one? ? 'starts' : 'start'} #{ShortDate.starting(guard.starts_at)}"
     end
 
     def attached_notice(kase, guard)
@@ -146,10 +149,14 @@ module Fd
       thread_attached ? "#{message} · thread attached" : message
     end
 
-    def logged_notice(kase, subject_added, deactivation, logged)
-      message = "#{Action.labels_for(logged.map(&:type_key))} logged on case #{kase.id}"
-      message = "#{message} · #{deactivation_note(deactivation)}" if deactivation
-      subject_added ? "#{message} · @#{target_user_id} added to case" : message
+    def logged_notice(kase, subjects_added, deactivations, logged)
+      message = "#{Action.labels_for(logged.map(&:type_key).uniq)} logged on case #{kase.id}"
+      message = "#{message} against #{target_user_ids.size} members" if target_user_ids.size > 1
+      message = "#{message} · #{deactivation_note(deactivations)}" if deactivations.any?
+      return message if subjects_added.empty?
+
+      added = subjects_added.one? ? "@#{subjects_added.first}" : "#{subjects_added.size} members"
+      "#{message} · #{added} added to case"
     end
   end
 end

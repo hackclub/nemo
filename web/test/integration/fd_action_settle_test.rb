@@ -16,7 +16,7 @@ class FdActionSettleTest < ActionDispatch::IntegrationTest
 
   def act(**params)
     post fd_case_actions_path(@kase), params: {
-      type_key: "shush", target_user_id: "USUB", reason: "would not let it go",
+      type_key: "shush", target_user_ids: ["USUB"], reason: "would not let it go",
       expires_on: 7.days.from_now.to_date.to_s
     }.merge(params)
   end
