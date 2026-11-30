@@ -73,12 +73,17 @@ module Fd
       @priors ||= Case.prior_count(user_id, within: Case::PRIOR_WINDOW)
     end
 
+    def action_groups
+      @action_groups ||= actions.group_by { |action| action.group_id || action.id }.values
+        .map { |members| members.sort_by(&:id) }
+    end
+
     def reversed_actions
-      actions.count(&:reversed?)
+      action_groups.count { |members| members.all?(&:reversed?) }
     end
 
     def action_count
-      actions.size + guards_on_no_case.size + photo_removals.size
+      action_groups.size + guards_on_no_case.size + photo_removals.size
     end
 
     def anything?

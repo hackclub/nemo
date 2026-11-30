@@ -24,10 +24,12 @@ module Fd
     attr_reader :record
 
     def action_entries
-      record.actions.map do |action|
+      record.action_groups.map do |members|
+        action = members.first
         Entry.new(
-          at: action.performed_at, label: label_for(action.type_key), tone: action_tone(action),
-          details: action_details(action), states: action_states(action),
+          at: action.performed_at, label: members.map { |member| label_for(member.type_key) }.join(", "),
+          tone: action_tone(action, members), details: action_details(action),
+          states: action_states(action, members),
           category: category_for(action.category_key.presence || cases[action.case_id]&.category_key),
           reason: action.reason, by: action.decided_by, case_id: action.case_id,
           thread_url: thread_url(action.case_id)
@@ -63,8 +65,8 @@ module Fd
       key.present? ? Case.category_label(key) : nil
     end
 
-    def action_tone(action)
-      return "muted" if action.reversed?
+    def action_tone(action, members)
+      return "muted" if members.all?(&:reversed?)
       return "warn" if action.type_key == "warning"
 
       GUARD_TONES.fetch(Action.guard_kind(action.type_key).to_s, "plain")
@@ -80,9 +82,14 @@ module Fd
       parts
     end
 
-    def action_states(action)
+    def action_states(action, members)
       states = []
-      states << "Reversed #{ShortDate.for(action.reversed_at)}" if action.reversed?
+      reversed = members.select(&:reversed?)
+      if reversed.size == members.size
+        states << "Reversed #{ShortDate.for(reversed.map(&:reversed_at).max)}"
+      else
+        reversed.each { |member| states << "#{label_for(member.type_key)} reversed #{ShortDate.for(member.reversed_at)}" }
+      end
       states << "Cancelled" if action.guard&.cancelled?
       states
     end

@@ -37,6 +37,45 @@ class FdMemberActionsTest < ActionDispatch::IntegrationTest
     assert_select ".action-entry-category", text: "No case", count: 2
   end
 
+  def grouped!(kase, type_keys, performed_at, **attrs)
+    main = action!(kase, type_keys.first, performed_at, **attrs)
+    main.update_columns(group_id: main.id)
+    type_keys.drop(1).map { |key| action!(kase, key, performed_at, group_id: main.id, **attrs) }.unshift(main)
+  end
+
+  test "actions tab combines an action with its additional actions into one entry" do
+    kase = make_case(subject: SUBJECT, category_key: "spam")
+    grouped!(kase, %w[warning deleted_messages], 3.days.ago, reason: "same link in three channels")
+
+    get fd_member_path(SUBJECT)
+
+    assert_equal ["Warning, Deleted messages"], names
+    assert_select ".action-entry", count: 1
+  end
+
+  test "actions tab reads a fully reversed group as one reversed entry" do
+    kase = make_case(subject: SUBJECT, category_key: "spam")
+    grouped!(kase, %w[warning deleted_messages], 3.days.ago, reversed_at: 1.day.ago, reversed_by: "UMOD",
+      reversal_reason: "logged by mistake")
+
+    get fd_member_path(SUBJECT)
+
+    assert_select ".action-entry-state", text: /Reversed/, count: 1
+    assert_select ".action-tone-muted", count: 1
+  end
+
+  test "actions tab names the reversed types of a partly reversed group" do
+    kase = make_case(subject: SUBJECT, category_key: "spam")
+    _warning, deleted = grouped!(kase, %w[warning deleted_messages], 3.days.ago)
+    deleted.update!(reversed_at: 1.day.ago, reversed_by: "UMOD", reversal_reason: "logged by mistake")
+
+    get fd_member_path(SUBJECT)
+
+    assert_equal ["Warning, Deleted messages"], names
+    assert_select ".action-entry-state", text: /Deleted messages reversed/
+    assert_select ".action-tone-muted", count: 0
+  end
+
   test "actions tab links each case action to the case card thread" do
     kase = make_case(subject: SUBJECT, category_key: "spam", card_channel_id: "C0FIREHOSE", card_thread_ts: "1700000000.000300")
     action!(kase, "warning", 2.days.ago)

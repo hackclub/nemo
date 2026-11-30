@@ -19,6 +19,30 @@ class Fd::MemberStandingTest < ActiveSupport::TestCase
                          performed_at: 2.days.ago }.merge(attrs))
   end
 
+  def act_grouped(kase, type_keys, **attrs)
+    main = act_on(kase, type_key: type_keys.first, **attrs)
+    main.update_columns(group_id: main.id)
+    type_keys.drop(1).each { |key| act_on(kase, type_key: key, group_id: main.id, **attrs) }
+  end
+
+  test "an action grouped with additional actions counts once" do
+    kase = make_case(subject: SUBJECT)
+    act_grouped(kase, %w[warning deleted_messages dm])
+    act_on(kase, type_key: "warning")
+
+    assert_equal 2, standing.actions
+  end
+
+  test "reversed counts groups with every type reversed" do
+    kase = make_case(subject: SUBJECT)
+    reversal = { reversed_at: 1.day.ago, reversed_by: "UFF1", reversal_reason: "logged by mistake" }
+    act_grouped(kase, %w[warning deleted_messages], **reversal)
+    act_grouped(kase, %w[warning dm])
+    Fd::Action.where(type_key: "dm").update_all(**reversal)
+
+    assert_equal 1, standing.reversed
+  end
+
   test "standing for member with no records is clean" do
     standing_row = standing("UNOBODY")
 

@@ -51,7 +51,7 @@ module Fd
     end
 
     def actions
-      record.actions.size
+      record.action_groups.size
     end
 
     def clean?
