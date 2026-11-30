@@ -86,6 +86,14 @@ DURATION_USAGE = {
     SLOWMODE: DURATION_USAGE_TEMPLATE.format(example="/nemo slowmode #channel 30s 2h reason"),
 }
 
+OVERRIDDEN = "overridden"
+NO_END = "no_end"
+
+OVERRIDE_USAGE = {
+    SHUSH: "Give the new end: */nemo shush @member 3d*",
+    CHANNEL_BAN: "Give the new end: */nemo channelban @member #channel 3d*",
+}
+
 COOLDOWN_USAGE = (
     f"Cooldown: 30s, 2m or seconds, from {slowcard.MIN_SECONDS} to {slowcard.MAX_SECONDS}: "
     "*/nemo slowmode #channel 30s reason*"
@@ -280,6 +288,48 @@ def lift_guard(conn, user_id, kind, channel_id, why, by):
     return memberguards.lift(conn, guard["id"], by, why, kind=kind)
 
 
+def live_guard(conn, user_id, kind, channel_id):
+    guard = memberguards.active_guard(conn, user_id, kind, channel_id)
+    return guard if guard is not None and guard["state"] == "live" else None
+
+
+def override_end(conn, guard, expires_at, why, by):
+    if guard.get("enforced_by") == memberguards.FIREHOSE:
+        return memberguards.FIREHOSE
+    if expires_at is None:
+        return NO_END
+    changed = memberguards.set_expiry(conn, guard["id"], expires_at, guard.get("expires_at"), by, why)
+    return OVERRIDDEN if changed else None
+
+
+def override_shush(conn, user_id, expires_at, why, by):
+    guard = live_guard(conn, user_id, memberguards.SHUSH, None)
+    if guard is None:
+        return None
+    outcome = override_end(conn, guard, expires_at, why, by)
+    if outcome == memberguards.FIREHOSE:
+        return f"<@{user_id}> is shushed in Firehose"
+    if outcome == NO_END:
+        return OVERRIDE_USAGE[SHUSH]
+    if outcome is None:
+        return already_shushed(user_id)
+    return with_reason(f"<@{user_id}> shush overridden {ending(expires_at)}", why)
+
+
+def override_channel_ban(conn, user_id, channel_id, expires_at, why, by):
+    guard = live_guard(conn, user_id, memberguards.CHANNEL_BAN, channel_id)
+    if guard is None:
+        return None
+    outcome = override_end(conn, guard, expires_at, why, by)
+    if outcome == memberguards.FIREHOSE:
+        return f"<@{user_id}> is banned from <#{channel_id}> in Firehose"
+    if outcome == NO_END:
+        return OVERRIDE_USAGE[CHANNEL_BAN]
+    if outcome is None:
+        return already_banned(user_id, channel_id)
+    return with_reason(f"<@{user_id}> ban from <#{channel_id}> overridden {ending(expires_at)}", why)
+
+
 def unshush(conn, user_id, why, by):
     lifted = lift_guard(conn, user_id, memberguards.SHUSH, None, why, by)
     if lifted == memberguards.FIREHOSE:
@@ -422,8 +472,11 @@ def register(app):
                 answer = message_only(f"Note added to <@{target_id}>")
             elif verb == SHUSH:
                 valid, expires_at, why = parse_end_and_reason(body)
+                overridden = override_shush(conn, target_id, expires_at, why, user_id) if valid else None
                 if not valid:
                     answer = message_only(DURATION_USAGE[SHUSH])
+                elif overridden is not None:
+                    answer = message_only(overridden)
                 elif not why:
                     answer = message_only(TEXT_USAGE[SHUSH])
                 else:
@@ -438,10 +491,16 @@ def register(app):
             elif verb == CHANNEL_BAN:
                 where, remainder = extract_channel(body)
                 valid, expires_at, why = parse_end_and_reason(remainder)
+                overridden = (
+                    override_channel_ban(conn, target_id, where, expires_at, why, user_id)
+                    if where is not None and valid else None
+                )
                 if where is None:
                     answer = message_only(CHANNEL_USAGE)
                 elif not valid:
                     answer = message_only(DURATION_USAGE[CHANNEL_BAN])
+                elif overridden is not None:
+                    answer = message_only(overridden)
                 elif not why:
                     answer = message_only(TEXT_USAGE[CHANNEL_BAN])
                 else:

@@ -154,14 +154,17 @@ def attach(conn, guard_id, case_id, by):
     return guard_id
 
 
-def set_expiry(conn, guard_id, expires_at, previous_expires_at, by):
+def set_expiry(conn, guard_id, expires_at, previous_expires_at, by, why=None):
     row = conn.execute(SET_EXPIRY, (expires_at, guard_id)).fetchone()
     if row is None:
         return None
 
+    after = {"expires_at": str(expires_at) if expires_at else None}
+    if why:
+        after["reason"] = why
     audit.record(conn, "member_guard", guard_id, "extended", by,
                  before={"expires_at": str(previous_expires_at) if previous_expires_at else None},
-                 after={"expires_at": str(expires_at) if expires_at else None})
+                 after=after)
     return guard_id
 
 

@@ -51,7 +51,7 @@ module Fd
       end
 
       redirect_to fd_member_path(guard.subject_id),
-        notice: "#{label(guard.kind).upcase_first} extended · ends #{ShortDate.ending(expiry)}"
+        notice: "#{label(guard.kind).upcase_first} overridden · ends #{ShortDate.ending(expiry)}"
     end
 
     def destroy

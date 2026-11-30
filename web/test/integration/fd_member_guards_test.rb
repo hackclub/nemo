@@ -135,13 +135,64 @@ class FdMemberGuardsTest < ActionDispatch::IntegrationTest
     assert_equal 1, audit_entries("extended").count
   end
 
+  test "update with an earlier end shortens a live shush and audits the change" do
+    guard = guard!
+    before_expiry = guard.expires_at
+    earlier = 2.days.from_now.to_date
+
+    patch fd_member_guard_path("USUB", guard), params: { expires_on: earlier.to_s }
+
+    assert_equal earlier, guard.reload.expires_at.to_date
+    entry = audit_entries("extended").sole
+    assert_in_delta before_expiry, Time.zone.parse(entry.before["expires_at"].to_s), 1
+    assert_in_delta guard.expires_at, Time.zone.parse(entry.after["expires_at"].to_s), 1
+  end
+
+  test "update overrides the end of a live channel ban" do
+    guard = guard!(kind: "channel_ban", channel_id: "C1LOUNGE")
+    later = 20.days.from_now.to_date
+
+    patch fd_member_guard_path("USUB", guard), params: { expires_on: later.to_s }
+
+    assert_equal later, guard.reload.expires_at.to_date
+    assert_equal "Channel ban overridden · ends #{Fd::ShortDate.ending(guard.expires_at)}", flash[:notice]
+  end
+
+  test "standing card offers Override on a live shush and channel ban with an end form" do
+    shush = guard!
+    ban = guard!(kind: "channel_ban", channel_id: "C1LOUNGE")
+
+    get fd_member_standing_path("USUB")
+
+    [shush, ban].each do |guard|
+      assert_select "button[data-modal-open='guard-override-#{guard.id}']", text: "Override"
+      assert_select "[data-modal-id-value='guard-override-#{guard.id}'] form[action='#{fd_member_guard_path('USUB', guard)}']" do
+        assert_select "input[name='_method'][value='patch']"
+        assert_select "input[name='expires_on'][required]"
+        assert_select "input[type=submit][value='Override']"
+      end
+    end
+  end
+
+  test "standing card leaves out Override on deactivations and Firehose guards" do
+    Fd::MemberGuard.create!(kind: "deactivation", subject_id: "UDEACT", opened_by: "UMOD", reason: "raiding",
+      enforced_by: "nemo", enforcement_status: "pending")
+    firehose = guard!(subject_id: "UFIREHOSE", enforced_by: "firehose", enforcement_status: "held")
+
+    get fd_member_standing_path("UDEACT")
+    assert_select "button", text: "Override", count: 0
+
+    get fd_member_standing_path("UFIREHOSE")
+    assert_select "button[data-modal-open='guard-override-#{firehose.id}']", count: 0
+  end
+
   test "update with expires_on in next year puts year in notice" do
     guard = guard!
     new_expiry = Date.new(Date.current.year + 1, 10, 15)
 
     patch fd_member_guard_path("USUB", guard), params: { expires_on: new_expiry.to_s }
 
-    assert_equal "Shush extended · ends 15 Oct #{new_expiry.year}", flash[:notice]
+    assert_equal "Shush overridden · ends 15 Oct #{new_expiry.year}", flash[:notice]
   end
 
   test "member page with guard expiring in next year shows year" do

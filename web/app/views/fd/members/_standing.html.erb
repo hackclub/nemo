@@ -33,6 +33,10 @@
               <%= link_to "Case ##{guard.case_id}", fd_case_path(guard.case_id),
                     class: "btn btn-sm btn-ghost" %>
             <% end %>
+            <% if may_guard && guard.overridable? %>
+              <button type="button" class="btn btn-sm" aria-haspopup="dialog"
+                      data-modal-open="guard-override-<%= guard.id %>">Override</button>
+            <% end %>
             <% if may_lift %>
               <button type="button" class="btn btn-sm" aria-haspopup="dialog"
                       data-modal-open="guard-lift-<%= guard.id %>">
@@ -41,6 +45,24 @@
             <% end %>
           </span>
         </div>
+
+        <% if may_guard && guard.overridable? %>
+          <%= render layout: "fd/modal", locals: {
+                id: "guard-override-#{guard.id}", title: "Override",
+                sub: names[user_id], open: false } do %>
+            <%= form_with url: fd_member_guard_path(user_id, guard), method: :patch,
+                  html: { autocomplete: "off" } do %>
+              <div class="modal-body">
+                <%= render "fd/end_fields", label: zoned_label("New end"), required: true, current: guard.expires_at %>
+              </div>
+              <div class="modal-foot">
+                <button type="button" class="btn btn-ghost"
+                        data-action="click->modal#close">Cancel</button>
+                <%= submit_tag "Override", class: "btn btn-primary" %>
+              </div>
+            <% end %>
+          <% end %>
+        <% end %>
 
         <% if may_lift %>
           <%= render layout: "fd/modal", locals: {

@@ -160,8 +160,7 @@
 <% end %>
 
 <% if may_deactivate && standing_guard.nil? %>
-  <%= render "deactivate", user_id: @user_id, member: names[@user_id],
-        handle: member_handle %>
+  <%= render "deactivate", user_id: @user_id, member: names[@user_id] %>
   <% if @account&.deactivated %>
     <%= render "reactivate", user_id: @user_id, member: names[@user_id] %>
   <% end %>

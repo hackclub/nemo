@@ -38,6 +38,5 @@
 <% target = @compare.alt_target %>
 <% if target && current_account.may?("member.deactivate") %>
   <%= render "fd/members/deactivate", user_id: target.user_id, member: person_label(target.user_id),
-        handle: names.member(target.user_id)&.handle.presence || target.user_id,
         reason: "Alt of #{person_label(@compare.other(target.user_id).user_id)}" %>
 <% end %>

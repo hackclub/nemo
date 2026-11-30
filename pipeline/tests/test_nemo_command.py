@@ -242,14 +242,123 @@ def test_needed_unshush_and_unban_require_member_guard():
 
 @pytest.fixture
 def member_guards(monkeypatch):
-    state = {"guard": {"id": 7, "state": "live"}, "lookups": [], "lifted": []}
+    state = {"guard": {"id": 7, "state": "live"}, "lookups": [], "lifted": [], "expiries": [], "changed": True}
     monkeypatch.setattr(command.memberguards, "active_guard",
                         lambda conn, user_id, kind, channel_id=None:
                         state["lookups"].append((user_id, kind, channel_id)) or state["guard"])
     monkeypatch.setattr(command.memberguards, "lift",
                         lambda conn, guard_id, by, why, kind=None:
                         state["lifted"].append((guard_id, by, why, kind)) or True)
+    monkeypatch.setattr(command.memberguards, "set_expiry",
+                        lambda conn, guard_id, expires_at, previous, by, why=None:
+                        state["expiries"].append((guard_id, expires_at, previous, by, why))
+                        or (guard_id if state["changed"] else None))
     return state
+
+
+def test_override_shush_live_shush_sets_the_new_end(member_guards):
+    ends = NOW + dt.timedelta(days=7)
+
+    reply = command.override_shush(object(), USER_ID, ends, None, "UMOD")
+
+    assert reply == f"<@{USER_ID}> shush overridden {command.ending(ends)}"
+    assert member_guards["lookups"] == [(USER_ID, "shush", None)]
+    assert member_guards["expiries"] == [(7, ends, None, "UMOD", None)]
+
+
+def test_override_shush_with_reason_includes_and_records_the_reason(member_guards):
+    ends = NOW + dt.timedelta(days=2)
+
+    reply = command.override_shush(object(), USER_ID, ends, "appeal upheld", "UMOD")
+
+    assert reply == f"<@{USER_ID}> shush overridden {command.ending(ends)}. Reason: appeal upheld"
+    assert member_guards["expiries"][0][-1] == "appeal upheld"
+
+
+def test_override_shush_passes_the_previous_end_for_the_audit(member_guards):
+    before = NOW + dt.timedelta(days=1)
+    member_guards["guard"] = {"id": 7, "state": "live", "expires_at": before}
+
+    command.override_shush(object(), USER_ID, NOW + dt.timedelta(hours=2), None, "UMOD")
+
+    assert member_guards["expiries"][0][2] == before
+
+
+def test_override_shush_without_a_live_shush_returns_none(member_guards):
+    member_guards["guard"] = None
+
+    assert command.override_shush(object(), USER_ID, NOW + dt.timedelta(days=1), None, "UMOD") is None
+    assert member_guards["expiries"] == []
+
+
+def test_override_shush_lifting_shush_returns_none(member_guards):
+    member_guards["guard"] = {"id": 7, "state": "lifting"}
+
+    assert command.override_shush(object(), USER_ID, NOW + dt.timedelta(days=1), None, "UMOD") is None
+
+
+def test_override_shush_without_an_end_asks_for_one(member_guards):
+    assert command.override_shush(object(), USER_ID, None, "flooding", "UMOD") == command.OVERRIDE_USAGE[command.SHUSH]
+    assert member_guards["expiries"] == []
+
+
+def test_override_shush_set_in_firehose_is_left_alone(member_guards):
+    member_guards["guard"] = {"id": 7, "state": "live", "enforced_by": "firehose"}
+
+    reply = command.override_shush(object(), USER_ID, NOW + dt.timedelta(days=1), None, "UMOD")
+
+    assert reply == f"<@{USER_ID}> is shushed in Firehose"
+    assert member_guards["expiries"] == []
+
+
+def test_override_shush_lost_race_reports_already_shushed(member_guards):
+    member_guards["changed"] = False
+
+    reply = command.override_shush(object(), USER_ID, NOW + dt.timedelta(days=1), None, "UMOD")
+
+    assert reply == command.already_shushed(USER_ID)
+
+
+def test_override_channel_ban_sets_the_new_end_for_that_channel(member_guards):
+    ends = NOW + dt.timedelta(days=7)
+
+    reply = command.override_channel_ban(object(), USER_ID, CHANNEL_ID, ends, None, "UMOD")
+
+    assert reply == f"<@{USER_ID}> ban from <#{CHANNEL_ID}> overridden {command.ending(ends)}"
+    assert member_guards["lookups"] == [(USER_ID, "channel_ban", CHANNEL_ID)]
+    assert member_guards["expiries"] == [(7, ends, None, "UMOD", None)]
+
+
+def test_override_channel_ban_without_a_live_ban_returns_none(member_guards):
+    member_guards["guard"] = None
+
+    assert command.override_channel_ban(object(), USER_ID, CHANNEL_ID, NOW, None, "UMOD") is None
+
+
+def test_override_channel_ban_without_an_end_asks_for_one(member_guards):
+    reply = command.override_channel_ban(object(), USER_ID, CHANNEL_ID, None, "flooding", "UMOD")
+
+    assert reply == command.OVERRIDE_USAGE[command.CHANNEL_BAN]
+
+
+def test_set_expiry_audits_the_override_reason_when_given(monkeypatch):
+    audits = []
+    monkeypatch.setattr(command.memberguards.audit, "record",
+                        lambda conn, kind, guard_id, verb, by, before=None, after=None:
+                        audits.append((kind, guard_id, verb, by, before, after)))
+
+    class Conn:
+        def execute(self, sql, args=None):
+            return self
+
+        def fetchone(self):
+            return (7,)
+
+    ends = NOW + dt.timedelta(days=3)
+    assert command.memberguards.set_expiry(Conn(), 7, ends, None, "UMOD", "appeal upheld") == 7
+    assert command.memberguards.set_expiry(Conn(), 7, ends, ends, "UMOD") == 7
+    assert audits[0][-1] == {"expires_at": str(ends), "reason": "appeal upheld"}
+    assert audits[1][-2:] == ({"expires_at": str(ends)}, {"expires_at": str(ends)})
 
 
 def test_unshush_live_shush_lifts_guard(member_guards):

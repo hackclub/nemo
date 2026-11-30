@@ -7,6 +7,7 @@ module Fd
     DEACTIVATION = "deactivation".freeze
     KINDS = [SHUSH, CHANNEL_BAN, DEACTIVATION].freeze
 
+    OVERRIDABLE_KINDS = [SHUSH, CHANNEL_BAN].freeze
     UNDONE_IN_SLACK = [DEACTIVATION].freeze
     NON_DEACTIVATION_KINDS = (KINDS - [DEACTIVATION]).freeze
     SEVERITY_KINDS = [DEACTIVATION, CHANNEL_BAN, SHUSH].freeze
@@ -157,6 +158,7 @@ module Fd
     def scheduled? = state == SCHEDULED
     def cancelled? = state == CANCELLED
     def live? = state == LIVE
+    def overridable? = OVERRIDABLE_KINDS.include?(kind) && live? && !firehose?
     def lifting? = state == LIFTING
     def held? = enforcement_status == HELD
     def pending? = enforcement_status == PENDING
