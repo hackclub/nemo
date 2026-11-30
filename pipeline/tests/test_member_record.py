@@ -31,7 +31,7 @@ class Conn:
 def test_read_maps_counts_actions_and_notes():
     conn = Conn(
         counts=(9, 1, 3, 1, 2),
-        actions=[("shush", 44, "UMOD", AT, None, "spam", None, None, None, {"channel_id": "C1"})],
+        actions=[(["shush"], [], 44, "UMOD", AT, None, "spam", None, None, None, {"channel_id": "C1"})],
         notes=[("UMOD", "bad", AT)],
     )
 
@@ -39,6 +39,7 @@ def test_read_maps_counts_actions_and_notes():
 
     assert result["counts"] == {"case_count": 9, "open_case_count": 1, "action_count": 3,
                                 "reversed_action_count": 1, "note_count": 2}
+    assert result["actions"][0]["type_keys"] == ["shush"]
     assert result["actions"][0]["channel_id"] == "C1" and result["actions"][0]["reason"] == "spam"
     assert result["notes"] == [{"author": "UMOD", "body": "bad", "created_at": AT}]
     assert result["in_force"] is None
@@ -61,7 +62,17 @@ def test_read_maps_in_force_guard():
 
 def test_actions_sql_includes_reversed_actions_newest_first():
     assert "reversed_at IS NULL" not in record.RECENT_ACTIONS
-    assert "ORDER BY performed_at DESC" in record.RECENT_ACTIONS
+    assert "ORDER BY max(performed_at) DESC" in record.RECENT_ACTIONS
+    assert "ORDER BY m.performed_at DESC" in record.RECENT_ACTIONS
+
+
+def test_actions_sql_limits_entries_not_rows():
+    assert record.RECENT_ACTIONS.index("LIMIT %(limit)s") < record.RECENT_ACTIONS.index("array_agg")
+
+
+def test_counts_sql_counts_grouped_actions_once():
+    assert "count(DISTINCT coalesce(group_id, id))" in record.COUNTS
+    assert "HAVING bool_and(reversed_at IS NOT NULL)" in record.COUNTS
 
 
 def test_notes_sql_skips_deleted_notes():
@@ -79,7 +90,7 @@ def test_build_view_summarises_guard_counts_and_entries():
     conn = Conn(
         counts=(9, 1, 3, 1, 1),
         in_force=("shush", AT, None, 44, "held", "nemo"),
-        actions=[("shush", 44, "UMOD", AT, AT, "spam", None, None, None, {})],
+        actions=[(["shush"], [], 44, "UMOD", AT, AT, "spam", None, None, None, {})],
         notes=[("UMOD", "bad", AT)],
     )
 
@@ -93,7 +104,7 @@ def test_build_view_summarises_guard_counts_and_entries():
 
 def test_build_view_links_each_action_case_to_its_slack_thread(monkeypatch):
     monkeypatch.setattr(record.channel, "thread_url", lambda conn, case_id: f"https://slack/{case_id}")
-    conn = Conn(counts=(1, 0, 1, 0, 0), actions=[("shush", 44, "UMOD", AT, None, "spam", None, None, None, {})])
+    conn = Conn(counts=(1, 0, 1, 0, 0), actions=[(["shush"], [], 44, "UMOD", AT, None, "spam", None, None, None, {})])
 
     text = str(record.build_view(conn, "UM")["blocks"])
 
@@ -101,8 +112,22 @@ def test_build_view_links_each_action_case_to_its_slack_thread(monkeypatch):
 
 
 def test_build_view_reads_the_real_thread_of_each_action_case():
-    conn = Conn(counts=(1, 0, 1, 0, 0), actions=[("shush", 44, "UMOD", AT, None, "spam", None, None, None, {})])
+    conn = Conn(counts=(1, 0, 1, 0, 0), actions=[(["shush"], [], 44, "UMOD", AT, None, "spam", None, None, None, {})])
 
     record.build_view(conn, "UM")
 
     assert any(sql == record.channel.THREAD_FOR_CASE and args == {"case_id": 44} for sql, args in conn.executed)
+
+
+def test_build_view_names_actions_beyond_the_limit():
+    conn = Conn(counts=(1, 0, 4, 0, 0), actions=[(["shush"], [], 44, "UMOD", AT, None, "spam", None, None, None, {})] * 3)
+
+    text = str(record.build_view(conn, "UM")["blocks"])
+
+    assert "'text': '1 more'" in text
+
+
+def test_build_view_without_hidden_actions_has_no_more_line():
+    conn = Conn(counts=(1, 0, 1, 0, 0), actions=[(["shush"], [], 44, "UMOD", AT, None, "spam", None, None, None, {})])
+
+    assert " more'" not in str(record.build_view(conn, "UM")["blocks"])

@@ -12,10 +12,13 @@ SELECT
   (SELECT count(DISTINCT p.case_id) FROM fd.case_participants p
    JOIN fd.cases c ON c.id = p.case_id
    WHERE p.user_id = %(user_id)s AND c.resolved_at IS NULL) AS open_case_count,
-  (SELECT count(*) FROM fd.actions
+  (SELECT count(DISTINCT coalesce(group_id, id)) FROM fd.actions
    WHERE target_user_id = %(user_id)s) AS action_count,
-  (SELECT count(*) FROM fd.actions
-   WHERE target_user_id = %(user_id)s AND reversed_at IS NOT NULL) AS reversed_action_count,
+  (SELECT count(*) FROM (
+     SELECT 1 FROM fd.actions
+     WHERE target_user_id = %(user_id)s
+     GROUP BY coalesce(group_id, id)
+     HAVING bool_and(reversed_at IS NOT NULL)) AS reversed_entries) AS reversed_action_count,
   (SELECT count(*) FROM fd.notes
    WHERE subject_user_id = %(user_id)s AND deleted_at IS NULL) AS note_count
 """
@@ -29,12 +32,23 @@ LIMIT 1
 """
 
 RECENT_ACTIONS = """
-SELECT type_key, case_id, performed_by, performed_at, expires_at, reason,
-       reversed_at, reversed_by, reversal_reason, details
-FROM fd.actions
-WHERE target_user_id = %(user_id)s
-ORDER BY performed_at DESC, id DESC
-LIMIT %(limit)s
+WITH entries AS (
+  SELECT coalesce(group_id, id) AS entry_id
+  FROM fd.actions
+  WHERE target_user_id = %(user_id)s
+  GROUP BY coalesce(group_id, id)
+  ORDER BY max(performed_at) DESC, coalesce(group_id, id) DESC
+  LIMIT %(limit)s
+)
+SELECT array_agg(a.type_key ORDER BY a.id),
+       coalesce(array_agg(a.type_key ORDER BY a.id) FILTER (WHERE a.reversed_at IS NOT NULL), '{}'),
+       m.case_id, m.performed_by, m.performed_at, m.expires_at, m.reason,
+       m.reversed_at, m.reversed_by, m.reversal_reason, m.details
+FROM entries e
+JOIN fd.actions m ON m.id = e.entry_id
+JOIN fd.actions a ON a.id = e.entry_id OR a.group_id = e.entry_id
+GROUP BY m.id
+ORDER BY m.performed_at DESC, m.id DESC
 """
 
 RECENT_NOTES = """
@@ -82,16 +96,17 @@ def read(conn, user_id, actions_limit=ACTIONS_LIMIT, notes_limit=NOTES_LIMIT):
         ),
         "actions": [
             {
-                "type_key": row[0],
-                "case_id": row[1],
-                "performed_by": row[2],
-                "performed_at": row[3],
-                "expires_at": row[4],
-                "reason": row[5],
-                "reversed_at": row[6],
-                "reversed_by": row[7],
-                "reversal_reason": row[8],
-                "channel_id": (row[9] or {}).get("channel_id"),
+                "type_keys": row[0],
+                "reversed_keys": row[1],
+                "case_id": row[2],
+                "performed_by": row[3],
+                "performed_at": row[4],
+                "expires_at": row[5],
+                "reason": row[6],
+                "reversed_at": row[7],
+                "reversed_by": row[8],
+                "reversal_reason": row[9],
+                "channel_id": (row[10] or {}).get("channel_id"),
             }
             for row in action_rows
         ],
@@ -160,4 +175,5 @@ def build_view(conn, user_id, can_note=False):
         can_note,
         channel.case_url,
         lambda case_id: channel.thread_url(conn, case_id),
+        max(member_record["counts"]["action_count"] - len(member_record["actions"]), 0),
     )

@@ -16,7 +16,7 @@ def slack_of(case_id):
 
 
 def entry(**over):
-    row = {"type_key": "shush", "case_id": 44, "performed_by": "UMOD", "performed_at": AT,
+    row = {"type_keys": ["shush"], "reversed_keys": [], "case_id": 44, "performed_by": "UMOD", "performed_at": AT,
            "expires_at": None, "reason": "spam", "reversed_at": None, "reversed_by": None,
            "reversal_reason": None, "channel_id": None}
     row.update(over)
@@ -103,16 +103,48 @@ def test_action_text_shows_end_for_live_action():
 
 
 def test_action_text_reversed_shows_reverser_and_reason_not_end():
-    text = member_view.action_text(entry(expires_at=AT, reversed_at=AT, reversed_by="UREV", reversal_reason="mistake"), url_of)
+    text = member_view.action_text(entry(expires_at=AT, reversed_at=AT, reversed_keys=["shush"], reversed_by="UREV", reversal_reason="mistake"), url_of)
 
     assert ", reversed\n" in text and "ends" not in text
     assert "_Reversed by <@UREV>: mistake, " in text
 
 
 def test_action_text_reversed_without_reason_omits_colon():
-    text = member_view.action_text(entry(reversed_at=AT, reversed_by="UREV"), url_of)
+    text = member_view.action_text(entry(reversed_at=AT, reversed_keys=["shush"], reversed_by="UREV"), url_of)
 
     assert "_Reversed by <@UREV>, " in text
+
+
+def test_action_text_combines_grouped_actions_into_one_heading():
+    text = member_view.action_text(entry(type_keys=["warning", "deleted_messages"]), url_of)
+
+    assert text.startswith("*Warning, Deleted messages*  <https://fe/cases/44|case 44>\n")
+
+
+def test_action_text_partly_reversed_group_names_the_reversed_types():
+    text = member_view.action_text(
+        entry(type_keys=["warning", "deleted_messages"], reversed_keys=["warning"], reversed_at=AT, reversed_by="UREV"), url_of)
+
+    assert ", Warning reversed\n" in text and "Reversed by" not in text
+
+
+def test_action_text_fully_reversed_group_reads_as_reversed():
+    text = member_view.action_text(
+        entry(type_keys=["warning", "deleted_messages"], reversed_keys=["warning", "deleted_messages"],
+              reversed_at=AT, reversed_by="UREV"), url_of)
+
+    assert ", reversed\n" in text and "_Reversed by <@UREV>, " in text
+
+
+def test_build_view_names_the_hidden_actions_after_the_list():
+    view = member_view.build_view("UM", "Nothing active", "No record", [entry()], [], URL, True, url_of,
+                                  more_actions=2)
+
+    assert view["blocks"][4]["elements"][0]["text"] == f"<{URL}|2 more in Fire Engine>"
+
+
+def test_build_view_without_hidden_actions_adds_no_more_line():
+    assert "more in Fire Engine" not in str(build(actions=[entry()]))
 
 
 def test_action_text_without_reason_keeps_actor_line():
@@ -122,7 +154,7 @@ def test_action_text_without_reason_keeps_actor_line():
 
 
 def test_action_text_channel_ban_names_channel():
-    assert " in <#CLOUNGE>" in member_view.action_text(entry(type_key="channel_ban", channel_id="CLOUNGE"), url_of)
+    assert " in <#CLOUNGE>" in member_view.action_text(entry(type_keys=["channel_ban"], channel_id="CLOUNGE"), url_of)
 
 
 def test_action_text_escapes_reason():

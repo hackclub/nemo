@@ -19,15 +19,23 @@ def case_ref(case_id, url_of, slack_of=None):
     return linked + slack_link(slack_of(case_id) if slack_of else None)
 
 
+def labels(keys):
+    return ", ".join(action.label(key) for key in keys)
+
+
 def action_text(entry, url_of=None, slack_of=None):
-    head = f"*{escape(action.label(entry['type_key']))}*  {case_ref(entry['case_id'], url_of, slack_of)}"
+    head = f"*{escape(labels(entry['type_keys']))}*  {case_ref(entry['case_id'], url_of, slack_of)}"
     if entry.get("channel_id"):
         head += f" in <#{entry['channel_id']}>"
-    reversed_at = entry.get("reversed_at")
+    reversed_keys = entry.get("reversed_keys") or []
+    reversed_at = entry.get("reversed_at") if len(reversed_keys) == len(entry["type_keys"]) else None
     if reversed_at:
         head += ", reversed"
-    elif entry.get("expires_at"):
-        head += f", ends {escape(short_end(entry['expires_at']))}"
+    else:
+        if reversed_keys:
+            head += f", {escape(labels(reversed_keys))} reversed"
+        if entry.get("expires_at") and entry.get("reversed_at") is None:
+            head += f", ends {escape(short_end(entry['expires_at']))}"
 
     reason = escape(case_view.shorten(entry["reason"], REASON_LIMIT)) if entry.get("reason") else ""
     if reversed_at:
@@ -51,11 +59,15 @@ def button(action_id, text, value=None, url=None):
     return built
 
 
-def build_view(user_id, active, counts, actions, notes, url=None, can_note=False, url_of=None, slack_of=None):
+def build_view(user_id, active, counts, actions, notes, url=None, can_note=False, url_of=None, slack_of=None,
+               more_actions=0):
     blocks = [case_view.section(f"*<@{user_id}>*  {active}"), case_view.context(counts)]
     if actions:
         blocks.append(case_view.header("Actions"))
         blocks.append(case_view.section("\n\n".join(action_text(one, url_of, slack_of) for one in actions)))
+        if more_actions:
+            label = f"{more_actions} more"
+            blocks.append(case_view.context(f"<{url}|{label} in Fire Engine>" if url else label))
     if notes:
         blocks.append(case_view.header("Notes"))
         blocks.append(case_view.section("\n\n".join(note_text(one) for one in notes)))
