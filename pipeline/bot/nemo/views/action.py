@@ -56,6 +56,8 @@ DEFAULT_ENFORCEMENT = {
 
 REASON_LIMIT = 2000
 
+MAX_TARGETS = 20
+
 NO_REASON_CATEGORIES = ("adult",)
 
 REQUIRED = "required"
@@ -69,6 +71,13 @@ UNKNOWN_EMAIL = "Member not found"
 SHARED_EMAIL = "Multiple members with this email"
 
 TABLE = None
+
+
+def targets(values):
+    ids = values.get("target_user_ids")
+    if ids is not None:
+        return list(ids)
+    return [values["target_user_id"]] if values.get("target_user_id") else []
 
 
 def table():
@@ -144,8 +153,10 @@ def queues_deactivation(values, guard_status=None):
 
 
 def deactivation_note(values):
-    target = values.get("target_user_id")
-    return f"Deactivates <@{target}>" if target else "Deactivates the account"
+    ids = targets(values)
+    if len(ids) > 1:
+        return f"Deactivates {len(ids)} accounts"
+    return f"Deactivates <@{ids[0]}>" if ids else "Deactivates the account"
 
 
 def guard_scope(key):
@@ -354,8 +365,8 @@ def typed_target(text):
 
 def initial_values(subjects=(), category=None):
     return {
-        "selected_user_id": subjects[0] if subjects else None,
-        "target_user_id": subjects[0] if subjects else None,
+        "selected_user_ids": list(subjects[:1]),
+        "target_user_ids": list(subjects[:1]),
         "category_key": category,
     }
 
@@ -368,14 +379,15 @@ def build_blocks(case_id, values, guard_status=None, end_error=None, open_report
             "block_id": TARGET,
             "dispatch_action": True,
             "optional": True,
-            "label": {"type": "plain_text", "text": "Member"},
+            "label": {"type": "plain_text", "text": "Members"},
             "element": {
-                "type": "users_select",
+                "type": "multi_users_select",
                 "action_id": TARGET,
-                "placeholder": {"type": "plain_text", "text": "Select a member"},
+                "placeholder": {"type": "plain_text", "text": "Select members"},
+                "max_selected_items": MAX_TARGETS,
                 **(
-                    {"initial_user": values["selected_user_id"]}
-                    if values.get("selected_user_id")
+                    {"initial_users": values["selected_user_ids"]}
+                    if values.get("selected_user_ids")
                     else {}
                 ),
             },
@@ -610,7 +622,7 @@ def resolvers(values, by):
 
 
 def byline(values, by):
-    text = f"Against <@{values['target_user_id']}>"
+    text = "Against " + ", ".join(f"<@{one}>" for one in targets(values))
     until = expiry(values) if takes_expiry(values["type_key"]) else None
     if until:
         text += f" {lengths.logged_ends(until)}"
@@ -673,11 +685,11 @@ def ticked(values, block_id, value):
 
 def submitted_values(view_state):
     values = view_state.get("values", {})
-    selected_user_id = values.get(TARGET, {}).get(TARGET, {}).get("selected_user")
+    selected_user_ids = values.get(TARGET, {}).get(TARGET, {}).get("selected_users") or []
     selected_resolvers = values.get(RESOLVERS, {}).get(RESOLVERS, {}).get("selected_options") or []
     return {
-        "selected_user_id": selected_user_id,
-        "target_user_id": selected_user_id,
+        "selected_user_ids": selected_user_ids,
+        "target_user_ids": list(selected_user_ids),
         "target_text": (values.get(TARGET_TEXT, {}).get(TARGET_TEXT, {}).get("value") or "").strip(),
         "type_key": (
             (values.get(KIND, {}).get(KIND, {}).get("selected_option") or {}).get("value")
@@ -709,10 +721,12 @@ def validation_errors(values):
     key = values.get("type_key")
     if not key:
         return {KIND: "Select an action"}
-    if not values.get("target_user_id"):
-        if values.get("target_error"):
-            return {TARGET_TEXT: values["target_error"]}
+    if values.get("target_error"):
+        return {TARGET_TEXT: values["target_error"]}
+    if not targets(values):
         return {TARGET: "Select a member"}
+    if len(targets(values)) > MAX_TARGETS:
+        return {TARGET: f"Select at most {MAX_TARGETS} members"}
     if values.get("duration"):
         if values.get("expires_on") or values.get("expires_time"):
             return {DURATION: END_OR_DURATION}

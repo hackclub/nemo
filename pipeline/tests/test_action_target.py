@@ -38,7 +38,7 @@ def denied(monkeypatch):
 
 
 def typed(text, selected=None):
-    return {"selected_user_id": selected, "target_user_id": selected, "target_text": text}
+    return {"selected_user_ids": [selected] if selected else [], "target_text": text}
 
 
 @pytest.mark.parametrize(("text", "parsed"), [
@@ -59,7 +59,7 @@ def test_resolve_target_takes_a_slack_id_as_is(denied):
 
     values = case_actions.resolve_target(conn, typed("u0123abcd"), "UMOD")
 
-    assert values["target_user_id"] == "U0123ABCD"
+    assert values["target_user_ids"] == ["U0123ABCD"]
     assert conn.looked_up == []
 
 
@@ -68,17 +68,22 @@ def test_resolve_target_finds_a_member_by_email(denied):
 
     values = case_actions.resolve_target(conn, typed("Gone@Example.org"), "UMOD")
 
-    assert values["target_user_id"] == "UGONE"
+    assert values["target_user_ids"] == ["UGONE"]
     assert conn.looked_up == ["gone@example.org"]
 
 
-def test_resolve_target_prefers_the_selected_member(denied):
+def test_resolve_target_adds_the_typed_member_to_the_selected_members(denied):
     conn = Conn({"gone@example.org": ["UGONE"]})
 
     values = case_actions.resolve_target(conn, typed("gone@example.org", selected="UPICKED"), "UMOD")
 
-    assert values["target_user_id"] == "UPICKED"
-    assert conn.looked_up == []
+    assert values["target_user_ids"] == ["UPICKED", "UGONE"]
+
+
+def test_resolve_target_does_not_repeat_a_selected_member(denied):
+    values = case_actions.resolve_target(Conn(), typed("u0123abcd", selected="U0123ABCD"), "UMOD")
+
+    assert values["target_user_ids"] == ["U0123ABCD"]
 
 
 @pytest.mark.parametrize(("text", "emails", "error"), [
@@ -89,7 +94,7 @@ def test_resolve_target_prefers_the_selected_member(denied):
 def test_resolve_target_reports_what_went_wrong(denied, text, emails, error):
     values = case_actions.resolve_target(Conn(emails), typed(text), "UMOD")
 
-    assert values.get("target_user_id") is None
+    assert values["target_user_ids"] == []
     assert action.validation_errors({**values, "type_key": "warning"}) == {action.TARGET_TEXT: error}
 
 
@@ -99,7 +104,7 @@ def test_resolve_target_needs_identity_read_for_an_email(denied):
 
     values = case_actions.resolve_target(conn, typed("gone@example.org"), "UMOD")
 
-    assert values.get("target_user_id") is None
+    assert values["target_user_ids"] == []
     assert values["target_error"] == "No identity.read"
     assert conn.looked_up == []
 
@@ -109,7 +114,7 @@ def test_resolve_target_needs_no_identity_read_for_a_slack_id(denied):
 
     values = case_actions.resolve_target(Conn(), typed("U0123ABCD"), "UMOD")
 
-    assert values["target_user_id"] == "U0123ABCD"
+    assert values["target_user_ids"] == ["U0123ABCD"]
 
 
 def test_validation_errors_ask_for_a_member_when_both_fields_are_empty():
@@ -117,11 +122,11 @@ def test_validation_errors_ask_for_a_member_when_both_fields_are_empty():
 
 
 def test_build_blocks_keeps_the_typed_text_out_of_the_member_picker():
-    values = {**typed("gone@example.org"), "target_user_id": "UGONE", "type_key": "warning"}
+    values = {**typed("gone@example.org"), "target_user_ids": ["UGONE"], "type_key": "warning"}
 
     blocks = {block.get("block_id"): block for block in action.build_blocks(49, values)}
 
-    assert "initial_user" not in blocks[action.TARGET]["element"]
+    assert "initial_users" not in blocks[action.TARGET]["element"]
     assert blocks[action.TARGET]["optional"] is True
     assert blocks[action.TARGET_TEXT]["label"]["text"] == "Slack ID or email"
     assert blocks[action.TARGET_TEXT]["element"]["initial_value"] == "gone@example.org"
@@ -133,7 +138,7 @@ def test_submitted_values_read_the_typed_text():
     values = action.submitted_values(state)
 
     assert values["target_text"] == "U0123ABCD"
-    assert values["target_user_id"] is None
+    assert values["target_user_ids"] == []
 
 
 class App:
@@ -168,7 +173,8 @@ def world(monkeypatch, denied):
 
     monkeypatch.setattr(handlers, "session", session)
     monkeypatch.setattr(handlers, "has_open_report", lambda conn, case_id: False)
-    monkeypatch.setattr(memberguards, "guard_status", lambda *args: None)
+    monkeypatch.setattr(memberguards, "guard_status",
+                        lambda *args: {"enforceable": False, "guard": None, "relation": action.NO_GUARD})
     monkeypatch.setattr(memberguards, "apply_enforcement", lambda *args: None)
     monkeypatch.setattr(profile, "timezone", lambda client, user_id: dt.UTC)
     monkeypatch.setattr(handlers, "log_action",
@@ -188,7 +194,17 @@ def world(monkeypatch, denied):
         view = {"private_metadata": "49", "state": state, "blocks": []}
         app.views[action.CALLBACK](ack, {"user": {"id": "UMOD"}}, view, object())
 
+    def submit_members(user_ids, ack, type_key="warning"):
+        state = {"values": {
+            action.TARGET: {action.TARGET: {"selected_users": user_ids}},
+            action.KIND: {action.KIND: {"selected_option": {"value": type_key}}},
+            action.REASON: {action.REASON: {"value": "spam"}},
+        }}
+        view = {"private_metadata": "49", "state": state, "blocks": []}
+        app.views[action.CALLBACK](ack, {"user": {"id": "UMOD"}}, view, object())
+
     seen["submit"] = submit
+    seen["submit_members"] = submit_members
     return seen
 
 
@@ -208,3 +224,89 @@ def test_log_action_with_an_unknown_email_is_refused(world):
 
     assert ack.responses == [{"response_action": "errors", "errors": {action.TARGET_TEXT: action.UNKNOWN_EMAIL}}]
     assert world["logged"] == []
+
+
+def test_log_action_against_several_members_logs_each_one(world):
+    ack = Ack()
+
+    world["submit_members"](["UONE", "UTWO", "UTHREE"], ack)
+
+    assert ack.responses == [{}]
+    assert world["logged"] == ["UONE", "UTWO", "UTHREE"]
+
+
+def test_log_action_against_several_members_takes_each_guard_default(world, monkeypatch):
+    relations = {"UFREE": action.NO_GUARD, "UORPHAN": action.NO_CASE, "UBUSY": action.OTHER_CASE}
+    seen = []
+    monkeypatch.setattr(memberguards, "guard_status",
+                        lambda conn, type_key, user_id, case_id, channel_id: {"enforceable": True, "guard": None,
+                                                                              "relation": relations[user_id]})
+    monkeypatch.setattr(memberguards, "apply_enforcement",
+                        lambda conn, action_id, values, status, by: seen.append((values["target_user_id"],
+                                                                                   values["enforcement"])))
+
+    world["submit_members"](["UFREE", "UORPHAN", "UBUSY"], Ack(), type_key="perma_ban")
+
+    assert seen == [("UFREE", action.OPEN_GUARD), ("UORPHAN", action.ATTACH), ("UBUSY", action.LOG_ONLY)]
+
+
+def test_log_action_against_one_member_sets_no_default_enforcement(world, monkeypatch):
+    seen = []
+    monkeypatch.setattr(memberguards, "guard_status",
+                        lambda *args: {"enforceable": True, "guard": None, "relation": action.NO_GUARD})
+    monkeypatch.setattr(memberguards, "apply_enforcement",
+                        lambda conn, action_id, values, status, by: seen.append(values.get("enforcement")))
+
+    world["submit_members"](["UONE"], Ack(), type_key="perma_ban")
+
+    assert seen == [None]
+
+
+def test_log_action_with_no_member_is_refused(world):
+    ack = Ack()
+
+    world["submit_members"]([], ack)
+
+    assert ack.responses == [{"response_action": "errors", "errors": {action.TARGET: "Select a member"}}]
+    assert world["logged"] == []
+
+
+def test_submitted_values_read_every_selected_member():
+    state = {"values": {action.TARGET: {action.TARGET: {"selected_users": ["UONE", "UTWO"]}}}}
+
+    values = action.submitted_values(state)
+
+    assert values["selected_user_ids"] == ["UONE", "UTWO"] and values["target_user_ids"] == ["UONE", "UTWO"]
+
+
+def test_build_blocks_offers_a_multi_select_with_the_selection_and_a_cap():
+    values = {"selected_user_ids": ["UONE", "UTWO"], "target_user_ids": ["UONE", "UTWO"], "type_key": "warning"}
+
+    element = {block.get("block_id"): block for block in action.build_blocks(49, values)}[action.TARGET]["element"]
+
+    assert element["type"] == "multi_users_select"
+    assert element["initial_users"] == ["UONE", "UTWO"]
+    assert element["max_selected_items"] == action.MAX_TARGETS
+
+
+def test_initial_values_preselect_only_the_first_subject():
+    assert action.initial_values(["UONE", "UTWO"])["selected_user_ids"] == ["UONE"]
+    assert action.initial_values([])["selected_user_ids"] == []
+
+
+def test_validation_errors_cap_the_member_count():
+    ids = [f"U{n}" for n in range(action.MAX_TARGETS + 1)]
+
+    assert action.validation_errors({"type_key": "warning", "target_user_ids": ids, "reason": "spam"}) == \
+        {action.TARGET: f"Select at most {action.MAX_TARGETS} members"}
+
+
+def test_byline_names_every_member():
+    values = {"type_key": "warning", "target_user_ids": ["UONE", "UTWO"]}
+
+    assert action.byline(values, "UMOD") == "Against <@UONE>, <@UTWO>, logged by <@UMOD>"
+
+
+def test_deactivation_note_counts_several_accounts():
+    assert action.deactivation_note({"target_user_ids": ["UONE", "UTWO", "UTHREE"]}) == "Deactivates 3 accounts"
+    assert action.deactivation_note({"target_user_ids": ["UONE"]}) == "Deactivates <@UONE>"

@@ -56,13 +56,30 @@ def register(app, on_reply=None):
         )
 
     def guard_status_for(conn, case_id, values):
+        ids = views.action.targets(values)
+        if len(ids) > 1:
+            return None
         return memberguards.guard_status(
             conn,
             values.get("type_key"),
-            values.get("target_user_id"),
+            ids[0] if ids else None,
             case_id,
             values.get("channel_id"),
         )
+
+    def log_for_targets(conn, case_id, values, user_id):
+        ids = views.action.targets(values)
+        logged = []
+        for target in ids:
+            one = {**values, "target_user_id": target}
+            status = memberguards.guard_status(conn, one["type_key"], target, case_id, one.get("channel_id"))
+            if len(ids) > 1:
+                one["enforcement"] = views.action.DEFAULT_ENFORCEMENT.get(status["relation"], views.action.LOG_ONLY)
+            action_id = log_action(conn, case_id, one, user_id)
+            guard_id = memberguards.apply_enforcement(conn, action_id, one, status, user_id)
+            log_additional(conn, case_id, one, user_id, action_id)
+            logged.append((action_id, guard_id))
+        return logged
 
     def reshape_action_modal(ack, body, client):
         ack()
@@ -139,10 +156,7 @@ def register(app, on_reply=None):
                         response_action="errors",
                         errors={views.action.RESOLVE: refusal},
                     )
-            current_guard_status = guard_status_for(conn, case_id, values)
-            action_id = log_action(conn, case_id, values, user_id)
-            guard_id = memberguards.apply_enforcement(conn, action_id, values, current_guard_status, user_id)
-            log_additional(conn, case_id, values, user_id, action_id)
+            logged = log_for_targets(conn, case_id, values, user_id)
             resolution = resolve_with_action(conn, case_id, values, user_id)
 
         ack()
@@ -151,8 +165,9 @@ def register(app, on_reply=None):
             post_action_log(client, conn, case_id, values, user_id)
         if resolution:
             after_resolve(client, case_id, resolution, user_id)
-        log.info("nemo: action %s logged on case %s by %s, guard %s, resolved %s",
-                 action_id, case_id, user_id, guard_id, resolution or "no")
+        log.info("nemo: actions %s logged on case %s by %s, guards %s, resolved %s",
+                 [action_id for action_id, _ in logged], case_id, user_id,
+                 [guard_id for _, guard_id in logged], resolution or "no")
 
     @app.view(views.merge.CALLBACK)
     def on_merged(ack, body, view, client):

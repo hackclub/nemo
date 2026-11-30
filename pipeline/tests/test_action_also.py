@@ -155,7 +155,7 @@ def test_submitting_the_modal_logs_the_extra_types_after_the_main_action(monkeyp
     app = App()
     handlers.register(app)
     values = {
-        action.TARGET: {action.TARGET: {"selected_user": "UTARGET"}},
+        action.TARGET: {action.TARGET: {"selected_users": ["UTARGET"]}},
         action.KIND: {action.KIND: {"selected_option": {"value": "warning"}}},
         action.ALSO: {action.ALSO: {"selected_options": [{"value": "dm"}]}},
         action.REASON: {action.REASON: {"value": "spam"}},

@@ -358,22 +358,31 @@ LIMIT 2
 """
 
 
-def resolve_target(conn, values, user_id):
-    text = values.get("target_text")
-    if values.get("target_user_id") or not text:
-        return values
+def typed_target_id(conn, text, user_id):
     typed_id, email = views.action.typed_target(text)
     if typed_id:
-        return {**values, "target_user_id": typed_id}
+        return typed_id, None
     if not email:
-        return {**values, "target_error": views.action.INVALID_TARGET}
+        return None, views.action.INVALID_TARGET
     allowed, refusal = access.may(conn, user_id, "identity.read")
     if not allowed:
-        return {**values, "target_error": refusal}
+        return None, refusal
     found = [row[0] for row in conn.execute(MEMBERS_WITH_EMAIL, (email,)).fetchall()]
     if len(found) == 1:
-        return {**values, "target_user_id": found[0]}
-    return {**values, "target_error": views.action.SHARED_EMAIL if found else views.action.UNKNOWN_EMAIL}
+        return found[0], None
+    return None, views.action.SHARED_EMAIL if found else views.action.UNKNOWN_EMAIL
+
+
+def resolve_target(conn, values, user_id):
+    selected = list(values.get("selected_user_ids") or [])
+    text = values.get("target_text")
+    if not text:
+        return {**values, "target_user_ids": selected}
+    typed_id, error = typed_target_id(conn, text, user_id)
+    if error:
+        return {**values, "target_user_ids": selected, "target_error": error}
+    merged = selected if typed_id in selected else [*selected, typed_id]
+    return {**values, "target_user_ids": merged}
 
 
 def log_action(conn, case_id, values, user_id):

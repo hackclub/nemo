@@ -39,7 +39,7 @@ class Conn:
 
 def log_state(kind):
     values = {
-        action.TARGET: {action.TARGET: {"selected_user": "UTARGET"}},
+        action.TARGET: {action.TARGET: {"selected_users": ["UTARGET"]}},
         action.KIND: {action.KIND: {"selected_option": {"value": kind}}},
         action.REASON: {action.REASON: {"value": "spam"}},
     }
