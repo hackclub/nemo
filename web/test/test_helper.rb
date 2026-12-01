@@ -118,6 +118,11 @@ module ActiveSupport
       Current.forget_roles
     end
 
+    def make_referable_case(**attrs)
+      Fd::Case.insert_all!(Array.new(100) { { opened_by: "UFF1", opened_at: 2.days.ago } })
+      make_case(**attrs)
+    end
+
     def make_case(subject: "USUB", assign: nil, **attrs)
       kase = Fd::Case.create!({ opened_by: "UFF1", opened_at: 2.days.ago }.merge(attrs))
       kase.add_subject!(subject) if subject

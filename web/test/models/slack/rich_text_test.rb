@@ -15,7 +15,7 @@ class Slack::RichTextTest < ActiveSupport::TestCase
   end
 
   test "for links a case reference in a text element but not in code" do
-    kase = make_case
+    kase = make_referable_case
 
     html = render([
       { "type" => "text", "text" => "see ##{kase.id}" },
