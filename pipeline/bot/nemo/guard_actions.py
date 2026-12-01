@@ -110,6 +110,15 @@ def post_note(client, guard_id, channel_id, thread_ts, by):
     return ts
 
 
+def lock_destroyed_thread(conn, destroy_id, channel_id, thread_ts, by, note_ts):
+    reason = guards.reason_of(conn, destroy_id)
+    lock_id = guards.open_guard(conn, guards.LOCK, channel_id, thread_ts, by, reason)
+    if lock_id is None:
+        return None
+    guards.adopt_notice(conn, lock_id, note_ts)
+    return lock_id
+
+
 def unremoved_timestamps(messages, thread_ts, note_ts=None):
     excluded_ts = {thread_ts, note_ts} if note_ts else {thread_ts}
     stamps = [one["ts"] for one in messages if one.get("ts") and one["ts"] not in excluded_ts]
@@ -191,11 +200,17 @@ def destroy(client, guard_id):
         if stamps == [thread_ts]:
             break
 
+    locked = None
     with session() as conn:
         guards.finish(conn, gid, "failed" if failed else "done", failed, None)
+        if note_ts and not failed:
+            locked = lock_destroyed_thread(conn, gid, channel_id, thread_ts, by, note_ts)
         guards.refresh(conn)
         if not failed:
             post_destroy_notice(client, conn, channel_id, thread_ts, by, deleted)
+
+    if locked:
+        log.info("nemo: guard %s locked %s under the note", locked, thread_ts)
 
     log.info("nemo: guard %s destroyed %s message(s)%s", gid, deleted,
              f", stopped on {failed}" if failed else "")

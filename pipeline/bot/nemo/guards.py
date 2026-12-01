@@ -52,6 +52,7 @@ LOCK_REACTION = "lock"
 LOCK_NOTICE = """
 SELECT channel_id, warned_ts, expires_at, reason FROM fd.thread_guards
 WHERE id = %s AND kind = 'lock' AND state IN ('warned', 'running') AND warned_ts IS NOT NULL
+  AND warning_removed_at IS NULL
 """
 
 WARNINGS_TO_REMOVE = """
@@ -63,6 +64,8 @@ LIMIT %s
 """
 
 WARNING_REMOVED = "UPDATE fd.thread_guards SET warning_removed_at = now() WHERE id = %s"
+
+REASON_OF = "SELECT reason FROM fd.thread_guards WHERE id = %s"
 
 BY_ID = """
 SELECT id, kind, channel_id, thread_ts, state, opened_by, warned_ts, expires_at
@@ -267,6 +270,16 @@ def lock_notice_row(conn, guard_id):
 def case_of(conn, channel_id, thread_ts):
     row = conn.execute(ON_A_CASE, (channel_id, thread_ts)).fetchone()
     return row[0] if row else None
+
+
+def reason_of(conn, guard_id):
+    row = conn.execute(REASON_OF, (guard_id,)).fetchone()
+    return row[0] if row else None
+
+
+def adopt_notice(conn, guard_id, ts):
+    conn.execute(WARNED, (ts, guard_id))
+    conn.execute(WARNING_REMOVED, (guard_id,))
 
 
 def set_note(conn, guard_id, messages, text):

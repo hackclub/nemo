@@ -218,3 +218,101 @@ def test_destroy_view_first_block_is_sign_out_context():
     view = card.destroy_view("C1", "100.000")
 
     assert view["blocks"][0] == card.context_block()
+
+
+class Rows(Conn):
+    def __init__(self, reason=None):
+        super().__init__()
+        self.reason = reason
+
+    def fetchone(self):
+        return (self.reason,) if self.reason else None
+
+
+def test_reason_of_reads_the_guard_reason():
+    assert guards.reason_of(Rows("raid"), 9) == "raid"
+    assert guards.reason_of(Rows(), 9) is None
+
+
+def test_adopt_notice_sets_the_warning_and_marks_it_removed():
+    conn = Conn()
+
+    guards.adopt_notice(conn, 12, "100.500")
+
+    assert conn.args_for("SET warned_ts") == [("100.500", 12)]
+    assert conn.args_for("SET warning_removed_at") == [(12,)]
+
+
+def test_lock_notice_query_skips_a_lock_whose_notice_is_the_destroy_note():
+    assert "warning_removed_at IS NULL" in guards.LOCK_NOTICE
+
+
+def test_lock_destroyed_thread_opens_an_open_ended_lock_under_the_note(monkeypatch):
+    opened, adopted = [], []
+    monkeypatch.setattr(guards, "reason_of", lambda conn, guard_id: "raid")
+    monkeypatch.setattr(guards, "open_guard", lambda *args, **kwargs: opened.append((args, kwargs)) or 12)
+    monkeypatch.setattr(guards, "adopt_notice", lambda conn, guard_id, ts: adopted.append((guard_id, ts)))
+
+    lock_id = guard_actions.lock_destroyed_thread(Conn(), 9, "C1", "100.000", "UMOD", "100.500")
+
+    assert lock_id == 12
+    assert opened[0][0][1:] == (guards.LOCK, "C1", "100.000", "UMOD", "raid")
+    assert opened[0][1] == {}
+    assert adopted == [(12, "100.500")]
+
+
+def test_lock_destroyed_thread_leaves_a_thread_that_already_has_a_live_guard(monkeypatch):
+    adopted = []
+    monkeypatch.setattr(guards, "reason_of", lambda conn, guard_id: "raid")
+    monkeypatch.setattr(guards, "open_guard", lambda *args, **kwargs: None)
+    monkeypatch.setattr(guards, "adopt_notice", lambda conn, guard_id, ts: adopted.append(guard_id))
+
+    assert guard_actions.lock_destroyed_thread(Conn(), 9, "C1", "100.000", "UMOD", "100.500") is None
+    assert adopted == []
+
+
+def run_destroy(monkeypatch, note_ts, refuse_deletes=False):
+    calls = {"opened": [], "adopted": [], "finished": []}
+    guard_row = (9, guards.DESTROY, "C1", "100.000", "warned", "UMOD", None, None)
+
+    def remove(client, channel_id, ts):
+        if refuse_deletes:
+            raise RuntimeError("cant_delete_message")
+
+    monkeypatch.setattr(guard_actions, "session", lambda: _Session(Conn()))
+    monkeypatch.setattr(guards, "by_id", lambda conn, guard_id: guard_row)
+    monkeypatch.setattr(guards, "start", lambda conn, guard_id: None)
+    monkeypatch.setattr(guards, "transcript", lambda client, channel_id, thread_ts: messages("100.000", "100.500"))
+    monkeypatch.setattr(guards, "store_transcript", lambda *args: None)
+    monkeypatch.setattr(guards, "add_progress", lambda *args: None)
+    monkeypatch.setattr(guards, "refresh", lambda conn: 0)
+    monkeypatch.setattr(guards, "finish", lambda conn, guard_id, state, *args, **kwargs: calls["finished"].append(state))
+    monkeypatch.setattr(guards, "reason_of", lambda conn, guard_id: "raid")
+    monkeypatch.setattr(guards, "open_guard", lambda conn, *args: calls["opened"].append(args) or 12)
+    monkeypatch.setattr(guards, "adopt_notice", lambda conn, guard_id, ts: calls["adopted"].append((guard_id, ts)))
+    monkeypatch.setattr(guard_actions, "user_names", lambda client, found: {})
+    monkeypatch.setattr(guard_actions, "post_note", lambda *args: note_ts)
+    monkeypatch.setattr(guard_actions, "remove", remove)
+    monkeypatch.setattr(guard_actions, "post_destroy_notice", lambda *args: None)
+    guard_actions.destroy(object(), 9)
+    return calls
+
+
+def test_destroy_with_a_note_locks_the_thread_without_posting(monkeypatch):
+    calls = run_destroy(monkeypatch, "100.500")
+
+    assert calls["finished"] == ["done"]
+    assert calls["opened"] == [(guards.LOCK, "C1", "100.000", "UMOD", "raid")]
+    assert calls["adopted"] == [(12, "100.500")]
+
+
+def test_destroy_without_a_note_does_not_lock(monkeypatch):
+    calls = run_destroy(monkeypatch, None)
+
+    assert calls["finished"] == ["done"] and calls["opened"] == []
+
+
+def test_destroy_that_fails_does_not_lock(monkeypatch):
+    calls = run_destroy(monkeypatch, "100.500", refuse_deletes=True)
+
+    assert calls["finished"] == ["failed"] and calls["opened"] == []
