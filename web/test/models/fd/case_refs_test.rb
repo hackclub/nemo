@@ -9,7 +9,15 @@ class Fd::CaseRefsTest < ActiveSupport::TestCase
     assert_empty Fd::CaseRefs.ids("we're #1 and #12, abc#1234 #1234abc ##1234 path/#1234 #1234567")
   end
 
+  def three_digit_case_ids!
+    Fd::Case.connection.select_value(<<~SQL.squish)
+      SELECT setval(pg_get_serial_sequence('fd.cases', 'id'),
+                    GREATEST(nextval(pg_get_serial_sequence('fd.cases', 'id')), 1000))
+    SQL
+  end
+
   test "linked links an existing case and leaves other numbers as text" do
+    three_digit_case_ids!
     kase = make_case
     missing = Fd::Case.maximum(:id) + 1000
 
