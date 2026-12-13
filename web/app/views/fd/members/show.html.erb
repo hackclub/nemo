@@ -80,6 +80,14 @@
           <% if throwaway_email?(@identity) %><dd class="fact-flag"><span class="state state-warn">Throwaway domain</span></dd><% end %>
         </div>
         <div class="fact">
+          <%= render "remote_fact", id: "member-hackatime", label: "Hackatime trust", text: "Loading",
+                none: true, tone: nil, src: fd_member_hackatime_path(@user_id) %>
+        </div>
+        <div class="fact">
+          <%= render "remote_fact", id: "member-idv", label: "IDV", text: "Loading",
+                none: true, tone: nil, src: fd_member_idv_path(@user_id) %>
+        </div>
+        <div class="fact">
           <dt>Joined</dt>
           <dd class="fact-one <%= "is-none" unless @context&.cohort_at %>"><%= member_since(@context) %></dd>
         </div>

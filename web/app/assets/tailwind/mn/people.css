@@ -82,9 +82,10 @@
   .member-hero-sub { @apply truncate text-sm text-muted-foreground; }
   .member-hero-do { @apply ml-auto flex flex-wrap items-center justify-end gap-2; }
   .member-facts.fact-grid {
-    @apply grid-cols-2 border-t border-b-0 @lg:grid-cols-3 @5xl:grid-cols-6;
+    @apply grid-cols-2 border-t border-b-0 @lg:grid-cols-4 @5xl:grid-cols-8;
   }
-  .member-facts.has-links { @apply @lg:grid-cols-4 @5xl:grid-cols-8; }
+  .member-facts.has-links { @apply @lg:grid-cols-5 @5xl:grid-cols-5; }
+  .member-facts turbo-frame { display: contents; }
   .member-facts .fact-go {
     @apply cursor-pointer text-foreground underline decoration-border underline-offset-4 hover:text-primary hover:decoration-primary;
   }

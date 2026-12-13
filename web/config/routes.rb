@@ -112,6 +112,8 @@ Rails.application.routes.draw do
       resource :reactivation, only: [:create]
       resource :standing, only: [:show], controller: "member_standings"
       resource :logins, only: [:show], controller: "member_logins"
+      resource :hackatime, only: [:show], controller: "member_hackatimes"
+      resource :idv, only: [:show], controller: "member_idvs"
       resources :mentions, only: [:index], controller: "member_mentions"
       get "mentions/:channel_id/:ts", to: "member_mentions#show", as: :mention,
           constraints: { channel_id: /[A-Z0-9]+/, ts: /\d+\.\d+/ }, format: false

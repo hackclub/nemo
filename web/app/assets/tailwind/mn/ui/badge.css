@@ -48,6 +48,10 @@
     @apply text-success;
   }
 
+  .state-info {
+    @apply text-info;
+  }
+
   .state-warn {
     @apply text-warning;
   }
