@@ -1,6 +1,7 @@
 import datetime as dt
 
 import pytest
+from slack_sdk.errors import SlackApiError
 
 from bot.nemo import command
 
@@ -144,21 +145,21 @@ def test_cooldown_of_parses_seconds_and_minutes(text, seconds):
 
 
 def test_slowmode_request_channel_and_duration_returns_request():
-    request, problem = command.slowmode_request(f"{CHANNEL_MENTION} 30s 2h heated thread", "CHERE", NOW)
+    request, error = command.slowmode_request(f"{CHANNEL_MENTION} 30s 2h heated thread", "CHERE", NOW)
 
-    assert problem is None
+    assert error is None
     assert request == {"channel_id": CHANNEL_ID, "off": False, "seconds": 30,
                        "expires_at": NOW + dt.timedelta(hours=2), "reason": "heated thread"}
 
 
 def test_slowmode_request_without_duration_has_no_end():
-    request, _problem = command.slowmode_request(f"{CHANNEL_MENTION} 45s heated thread", "CHERE", NOW)
+    request, _error = command.slowmode_request(f"{CHANNEL_MENTION} 45s heated thread", "CHERE", NOW)
 
     assert (request["seconds"], request["expires_at"], request["reason"]) == (45, None, "heated thread")
 
 
 def test_slowmode_request_without_channel_uses_current_channel():
-    request, _problem = command.slowmode_request("1m heated", "CHERE", NOW)
+    request, _error = command.slowmode_request("1m heated", "CHERE", NOW)
 
     assert request["channel_id"] == "CHERE"
 
@@ -172,13 +173,13 @@ def test_slowmode_request_off_returns_off_request():
         ({"channel_id": CHANNEL_ID, "off": True}, None)
 
 
-@pytest.mark.parametrize(("body", "problem"), [
+@pytest.mark.parametrize(("body", "usage"), [
     (f"{CHANNEL_MENTION} soon heated", command.COOLDOWN_USAGE),
     (f"{CHANNEL_MENTION} 30s 400d heated", command.DURATION_USAGE[command.SLOWMODE]),
     (f"{CHANNEL_MENTION} 30s 2h", command.SLOWMODE_REASON_USAGE),
 ])
-def test_slowmode_request_bad_input_returns_usage(body, problem):
-    assert command.slowmode_request(body, "CHERE", NOW) == (None, problem)
+def test_slowmode_request_bad_input_returns_usage(body, usage):
+    assert command.slowmode_request(body, "CHERE", NOW) == (None, usage)
 
 
 @pytest.fixture
@@ -339,6 +340,44 @@ def test_override_channel_ban_without_an_end_asks_for_one(member_guards):
     reply = command.override_channel_ban(object(), USER_ID, CHANNEL_ID, None, "flooding", "UMOD")
 
     assert reply == command.OVERRIDE_USAGE[command.CHANNEL_BAN]
+
+
+class ChannelInfoClient:
+    def __init__(self, channel=None, error=None):
+        self.channel = channel
+        self.error = error
+        self.asked = []
+
+    def conversations_info(self, channel):
+        self.asked.append(channel)
+        if self.error:
+            raise SlackApiError("failed", {"ok": False, "error": self.error})
+        return {"channel": self.channel}
+
+
+def test_channel_error_is_none_for_an_active_channel():
+    client = ChannelInfoClient({"id": CHANNEL_ID, "is_archived": False})
+
+    assert command.channel_error(client, CHANNEL_ID) is None
+    assert client.asked == [CHANNEL_ID]
+
+
+def test_channel_error_reports_an_archived_channel():
+    client = ChannelInfoClient({"id": CHANNEL_ID, "is_archived": True})
+
+    assert command.channel_error(client, CHANNEL_ID) == f"Channel `{CHANNEL_ID}` is archived"
+
+
+def test_channel_error_reports_a_channel_the_bot_cannot_see():
+    client = ChannelInfoClient(error="channel_not_found")
+
+    assert command.channel_error(client, CHANNEL_ID) == f"Channel `{CHANNEL_ID}` not found"
+
+
+def test_channel_error_reports_any_other_lookup_failure():
+    client = ChannelInfoClient(error="ratelimited")
+
+    assert command.channel_error(client, CHANNEL_ID) == f"Channel `{CHANNEL_ID}` lookup failed"
 
 
 def test_set_expiry_audits_the_override_reason_when_given(monkeypatch):

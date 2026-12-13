@@ -101,6 +101,9 @@ COOLDOWN_USAGE = (
 SLOWMODE_REASON_USAGE = "Add a reason: */nemo slowmode #channel 30s reason*"
 
 CHANNEL_USAGE = "Name the channel: */nemo channelban @member #channel 3d reason*"
+CHANNEL_NOT_FOUND = "Channel `{channel_id}` not found"
+CHANNEL_ARCHIVED = "Channel `{channel_id}` is archived"
+CHANNEL_LOOKUP_FAILED = "Channel `{channel_id}` lookup failed"
 
 
 def parse_command(text):
@@ -273,6 +276,21 @@ def ban_confirmation(user_id, channel_id, expires_at, why):
 
 def already_banned(user_id, channel_id):
     return f"<@{user_id}> is already banned from <#{channel_id}>"
+
+
+def channel_error(client, channel_id):
+    try:
+        info = (client.conversations_info(channel=channel_id) or {}).get("channel") or {}
+    except SlackApiError as failure:
+        code = (failure.response or {}).get("error", "")
+        if code == "channel_not_found":
+            return CHANNEL_NOT_FOUND.format(channel_id=channel_id)
+        log.warning("nemo: channel %s lookup failed: %s", channel_id, code or failure)
+        return CHANNEL_LOOKUP_FAILED.format(channel_id=channel_id)
+
+    if info.get("is_archived"):
+        return CHANNEL_ARCHIVED.format(channel_id=channel_id)
+    return None
 
 
 def with_reason(text, why):
@@ -491,14 +509,17 @@ def register(app):
             elif verb == CHANNEL_BAN:
                 where, remainder = extract_channel(body)
                 valid, expires_at, why = parse_end_and_reason(remainder)
+                error = channel_error(client, where) if where is not None and valid else None
                 overridden = (
                     override_channel_ban(conn, target_id, where, expires_at, why, user_id)
-                    if where is not None and valid else None
+                    if where is not None and valid and error is None else None
                 )
                 if where is None:
                     answer = message_only(CHANNEL_USAGE)
                 elif not valid:
                     answer = message_only(DURATION_USAGE[CHANNEL_BAN])
+                elif error:
+                    answer = message_only(error)
                 elif overridden is not None:
                     answer = message_only(overridden)
                 elif not why:
@@ -519,13 +540,13 @@ def register(app):
             elif verb == REMOVE_PFP:
                 answer = message_only(photo_removals.queue_request(conn, target_id, body, user_id))
             elif verb == SLOWMODE:
-                request, problem = slowmode_request(body, command.get("channel_id"))
-                answer_text = problem or apply_slowmode(conn, request, user_id)
+                request, error = slowmode_request(body, command.get("channel_id"))
+                answer_text = error or apply_slowmode(conn, request, user_id)
                 answer = message_only(answer_text) if answer_text else None
             elif verb == PURGE:
-                request, problem = purge_requests.parse_request(
+                request, error = purge_requests.parse_request(
                     target_id, body, command.get("channel_id"))
-                answer = (message_only(problem) if problem
+                answer = (message_only(error) if error
                           else purge_requests.propose(conn, request, user_id))
             elif verb == QUEUE:
                 answer = open_cases.build_reply(conn)
