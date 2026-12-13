@@ -470,6 +470,22 @@ class FdChatTest < ActionDispatch::IntegrationTest
     assert_equal "body", Fd::IntakeOutbox.order(:id).last.mode
   end
 
+  test "replies create converts a typed member id to a slack mention in the outbox body" do
+    create_reporter_conversation
+    post fd_case_replies_path(@kase), params: { body: "  @U08K3F2QX is looking at it " },
+      as: :turbo_stream
+
+    assert_equal "<@U08K3F2QX> is looking at it", Fd::IntakeOutbox.sole.body
+  end
+
+  test "chats create with ? prefix converts a typed member id to a slack mention" do
+    create_reporter_conversation
+    post fd_case_chats_path(@kase), params: { body: "?@U08K3F2QX is looking at it" },
+      as: :turbo_stream
+
+    assert_equal "<@U08K3F2QX> is looking at it", Fd::IntakeOutbox.sole.body
+  end
+
   test "chats create with ? prefix without case.reply creates no outbox row or chat" do
     create_reporter_conversation
     restricted_staff = Account.create!(user_id: "UHAND")
