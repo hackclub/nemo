@@ -84,10 +84,19 @@ module FdHelper
   CF_EMAIL_OFF = "<!--email_off-->".html_safe
   CF_EMAIL_ON = "<!--/email_off-->".html_safe
 
-  def plain_email(address, css: "mono")
+  def copy_text(text, label:, css: "mono")
+    return nil if text.blank?
+
+    tag.button(type: "button", class: "copy-text", aria: { label: label },
+      data: { controller: "copy", action: "click->copy#write" }) do
+      tag.span(text, class: css, data: { copy_target: "source" })
+    end
+  end
+
+  def copyable_email(address, css: "mono")
     return nil if address.blank?
 
-    safe_join([CF_EMAIL_OFF, tag.span(address, class: css), CF_EMAIL_ON])
+    safe_join([CF_EMAIL_OFF, copy_text(address, label: "Copy email", css: css), CF_EMAIL_ON])
   end
 
   def identity_line(identity)
@@ -96,7 +105,7 @@ module FdHelper
     return locked_note("Identity purged") if identity.purged?
     return locked_note("No email") if identity.email.blank?
 
-    tag.span(class: "locked") { plain_email(identity.email, css: nil) }
+    tag.span(class: "locked") { copyable_email(identity.email, css: nil) }
   end
 
   def throwaway_email?(identity)

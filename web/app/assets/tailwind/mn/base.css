@@ -129,9 +129,10 @@
   .two-line > b, .two-line > strong, .two-line > a {
     @apply truncate text-sm leading-snug font-medium text-foreground;
   }
-  .two-line > span {
+  .two-line > span, .two-line > .copy-text {
     @apply truncate text-xs text-muted-foreground;
   }
+  .two-line > .copy-text { @apply self-start; }
 
   .short {
     display: -webkit-box;

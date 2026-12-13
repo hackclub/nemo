@@ -19,7 +19,7 @@
       <dd>
         <%= audit_actor(@row) %>
         <% if @context.actor_email.present? %>
-          <div class="side-dim mono"><%= @context.actor_email %></div>
+          <div class="side-dim"><%= copyable_email(@context.actor_email) %></div>
         <% end %>
       </dd>
       <% unless @row.access_log? %>

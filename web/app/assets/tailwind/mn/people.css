@@ -328,8 +328,9 @@
     white-space: nowrap;
   }
   .locked svg { flex: none; color: var(--ink-4); }
-  .locked > span { @apply min-w-0 truncate; }
+  .locked > span, .locked > .copy-text { @apply min-w-0 truncate; }
   .member-facts dd.fact-one > .locked { @apply max-w-full; }
+  .member-facts dd.fact-one > .copy-text { @apply max-w-full truncate; }
   .idline { font-size: var(--t-small); color: var(--ink-3); }
   .was {
     font-family: var(--font-mono);

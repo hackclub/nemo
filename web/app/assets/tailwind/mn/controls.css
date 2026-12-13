@@ -20,6 +20,23 @@
   .handle[data-copied] { color: var(--good); }
   .handle[data-copied]:hover { text-decoration: none; }
 
+  .copy-text {
+    display: inline-block;
+    max-width: 100%;
+    border: 0;
+    padding: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: copy;
+    vertical-align: bottom;
+    transition: color var(--dur) var(--ease);
+  }
+  .copy-text:hover { text-decoration: underline; text-underline-offset: 2px; }
+  .copy-text[data-copied] { color: var(--good); }
+  .copy-text[data-copied]:hover { text-decoration: none; }
+
   html[data-mod="meta"] .mod-ctrl, html[data-mod="ctrl"] .mod-meta { display: none; }
 
 

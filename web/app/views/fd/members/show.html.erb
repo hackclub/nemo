@@ -72,7 +72,7 @@
       <dl class="fact-grid member-facts <%= "has-links" if @member_links %>">
         <div class="fact">
           <dt>Slack ID</dt>
-          <dd class="mono fact-one"><%= @user_id %></dd>
+          <dd class="fact-one"><%= copy_text(@user_id, label: "Copy Slack ID", css: nil) %></dd>
         </div>
         <div class="fact">
           <dt>Email</dt>

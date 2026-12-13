@@ -20,7 +20,7 @@
               <td class="sub2"><%= on_day(snap.deactivated_at) %></td>
               <td><%= snap.actor_id ? member_face(snap.actor_id) : (snap.source == "slack" ? "Slack admin" : "n/a") %></td>
               <td class="sub2"><%= snap.reason.presence || "n/a" %></td>
-              <td><% if snap.email.present? %><span class="mono"><%= snap.email %></span><% else %><span class="sub2">n/a</span><% end %></td>
+              <td><% if snap.email.present? %><%= copyable_email(snap.email) %><% else %><span class="sub2">n/a</span><% end %></td>
               <td>
                 <% if snap.addresses.empty? %><span class="sub2">n/a</span><% end %>
                 <% snap.addresses.first(4).each do |address| %><div class="mono"><%= address %></div><% end %>
