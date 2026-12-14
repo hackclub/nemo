@@ -2,6 +2,7 @@ module Fd
   class LinkList
     VIEWS = {
       "review" => "Unreviewed",
+      "manual" => "Manual",
       "certain" => "Certain",
       "strong" => "Strong",
       "weak" => "Weak",
@@ -51,22 +52,39 @@ module Fd
                     "EXISTS (SELECT 1 FROM fd.actions x WHERE x.target_user_id IN (l.a_user_id, l.b_user_id) " \
                     "AND x.reversed_at IS NULL)",
       "labelled" => "l.label IS NOT NULL AND v.a_user_id IS NULL",
+      "manual" => "l.manual AND v.a_user_id IS NULL",
       "reviewed" => "v.a_user_id IS NOT NULL",
       "sampled" => "EXISTS (SELECT 1 FROM fd.link_sample s WHERE s.variant = :variant " \
                    "AND s.a_user_id = l.a_user_id AND s.b_user_id = l.b_user_id)"
     }.freeze
-    ORDER_PREFIX = { "reviewed" => "v.decided_at DESC,", "sampled" => "(v.a_user_id IS NOT NULL)," }.freeze
+    ORDER_PREFIX = { "reviewed" => "v.decided_at DESC,", "sampled" => "(v.a_user_id IS NOT NULL),",
+                     "manual" => "l.added_at DESC," }.freeze
 
-    SHADOW_LINKS = "(SELECT * FROM fd.member_link_shadow WHERE variant = :variant) l".freeze
+    LIVE_LINKS = <<~SQL.squish.freeze
+      (SELECT d.a_user_id, d.b_user_id, d.score, d.label, d.signals, d.last_seen, false AS manual,
+              NULL::text AS added_by, NULL::timestamptz AS added_at, NULL::text AS manual_note
+       FROM fd.member_link d
+       UNION ALL
+       SELECT m.a_user_id, m.b_user_id, NULL, NULL, '{}'::jsonb, NULL, true, m.added_by, m.added_at, m.note
+       FROM fd.member_link_manual m
+       WHERE NOT EXISTS (SELECT 1 FROM fd.member_link d
+                         WHERE d.a_user_id = m.a_user_id AND d.b_user_id = m.b_user_id)) l
+    SQL
+    SHADOW_LINKS = <<~SQL.squish.freeze
+      (SELECT s.*, false AS manual, NULL::text AS added_by, NULL::timestamptz AS added_at,
+              NULL::text AS manual_note
+       FROM fd.member_link_shadow s WHERE s.variant = :variant) l
+    SQL
     FROM = <<~SQL.squish.freeze
-      fd.member_link l
+      #{LIVE_LINKS}
       LEFT JOIN fd.member a ON a.user_id = l.a_user_id
       LEFT JOIN fd.member b ON b.user_id = l.b_user_id
       LEFT JOIN fd.member_link_verdict v ON v.a_user_id = l.a_user_id AND v.b_user_id = l.b_user_id
     SQL
 
     Row = Struct.new(:a_user_id, :b_user_id, :score, :label, :signals, :last_seen, :verdict, :decided_by,
-      :decided_at, :note, :a_deleted, :b_deleted, keyword_init: true) do
+      :decided_at, :note, :a_deleted, :b_deleted, :manual, :added_by, :added_at, :manual_note,
+      keyword_init: true) do
       def band = LinkList.band(score)
 
       def evidence = MemberLink.evidence_of(signals)
@@ -132,11 +150,11 @@ module Fd
     def rows
       @rows ||= select_all(<<~SQL, limit: LIMIT, offset: (page - 1) * LIMIT).map { |row| build_row(row) }
         SELECT l.a_user_id, l.b_user_id, l.score, l.label, l.signals, l.last_seen,
-               v.verdict, v.decided_by, v.decided_at, v.note,
+               l.manual, l.added_by, l.added_at, l.manual_note, v.verdict, v.decided_by, v.decided_at, v.note,
                coalesce(a.is_deleted, false) AS a_deleted, coalesce(b.is_deleted, false) AS b_deleted
         FROM #{from_sql}
         WHERE #{condition(view)} #{signal_condition}
-        ORDER BY #{ORDER_PREFIX[view]} l.score DESC, l.a_user_id, l.b_user_id
+        ORDER BY #{ORDER_PREFIX[view]} l.score DESC NULLS LAST, l.a_user_id, l.b_user_id
         LIMIT :limit OFFSET :offset
       SQL
     end
@@ -193,7 +211,7 @@ module Fd
     end
 
     def from_sql
-      variant == LIVE_VARIANT ? FROM : FROM.sub("fd.member_link l", SHADOW_LINKS)
+      variant == LIVE_VARIANT ? FROM : FROM.sub(LIVE_LINKS, SHADOW_LINKS)
     end
 
     def signal_condition
@@ -211,7 +229,9 @@ module Fd
       Row.new(a_user_id: row["a_user_id"], b_user_id: row["b_user_id"], score: row["score"].to_f,
         label: row["label"], signals: MemberLink.parsed(row["signals"]), last_seen: row["last_seen"],
         verdict: row["verdict"], decided_by: row["decided_by"], decided_at: row["decided_at"], note: row["note"],
-        a_deleted: flag.cast(row["a_deleted"]) || false, b_deleted: flag.cast(row["b_deleted"]) || false)
+        a_deleted: flag.cast(row["a_deleted"]) || false, b_deleted: flag.cast(row["b_deleted"]) || false,
+        manual: flag.cast(row["manual"]) || false, added_by: row["added_by"], added_at: row["added_at"],
+        manual_note: row["manual_note"])
     end
   end
 end

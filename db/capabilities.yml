@@ -77,7 +77,8 @@ capabilities:
     label: Open, claim and release a case
     area: case
     locked: true
-    events: [case/opened, assignee/claimed, assignee/unclaimed, assignee/attached, assignee/detached]
+    events: [case/opened, assignee/claimed, assignee/unclaimed, assignee/attached, assignee/detached,
+             member_link_manual/added, member_link_manual/removed]
 
   case.categorise:
     label: Set the category on a case

@@ -11,6 +11,13 @@
         </span>
         <% if compare.variant %><span class="cmp-variant">Variant <b class="mono"><%= compare.variant %></b></span><% end %>
       </div>
+    <% elsif compare.manual %>
+      <div class="cmp-score-meta">
+        <span class="state">Manual</span>
+        <span class="cmp-families">
+          <%= person_label(compare.manual.added_by) %>, <%= on_day(compare.manual.added_at) %><%= ", #{compare.manual.note}" if compare.manual.note.present? %>
+        </span>
+      </div>
     <% else %>
       <div class="cmp-score-meta"><span class="state">Not linked</span></div>
     <% end %>
@@ -25,5 +32,9 @@
       <span class="cmp-recorded-by">No verdict</span>
     <% end %>
     <span class="cmp-recorded-by"><%= pluralize(compare.shared_attributes, "shared attribute") %></span>
+    <% if compare.manual && current_account.may?("case.open") %>
+      <%= button_to "Remove link", fd_manual_link_path(compare.manual), method: :delete, class: "btn btn-sm btn-ghost",
+            params: { back: (@back || fd_links_path(view: "manual")) }, form: { class: "contents" } %>
+    <% end %>
   </div>
 </section>

@@ -84,10 +84,21 @@
                 <tr class="link-row">
                   <td><%= link_pair(row.a_user_id, row.b_user_id, deactivated: row.deactivated_user_ids) %></td>
                   <td>
-                    <%= link_band_state(row.score) %>
-                    <% if row.label %><span class="sub2"><%= link_label_text(row.label) %></span><% end %>
+                    <% if row.manual %>
+                      <span class="state">Manual</span>
+                    <% else %>
+                      <%= link_band_state(row.score) %>
+                      <% if row.label %><span class="sub2"><%= link_label_text(row.label) %></span><% end %>
+                    <% end %>
                   </td>
-                  <td class="link-why"><%= link_signal_lines(row.evidence) %></td>
+                  <td class="link-why">
+                    <% if row.manual %>
+                      <div class="sub2"><%= person_label(row.added_by) %>, <%= on_day(row.added_at) %></div>
+                      <% if row.manual_note.present? %><div class="sub2"><%= row.manual_note %></div><% end %>
+                    <% else %>
+                      <%= link_signal_lines(row.evidence) %>
+                    <% end %>
+                  </td>
                   <td>
                     <div class="verdict-cell">
                       <%= link_verdict_state(row.verdict, title: (["by #{names[row.decided_by]}", row.note].compact.join(", ") if row.verdict)) %>

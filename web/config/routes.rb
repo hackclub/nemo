@@ -106,6 +106,7 @@ Rails.application.routes.draw do
       resource :split, only: [:create], controller: "cluster_splits"
     end
     resources :link_verdicts, only: [:create], path: "links/verdicts"
+    resources :manual_links, only: [:create, :destroy], path: "links/manual"
     resources :members, only: [:index, :show] do
       resources :notes, only: [:create, :update, :destroy], controller: "member_notes"
       resources :guards, only: [:create, :update, :destroy], controller: "member_guards"

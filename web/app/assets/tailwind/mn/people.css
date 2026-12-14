@@ -726,6 +726,14 @@
 @layer components {
   .link-why { min-width: 16rem; }
 
+  .link-add {
+    @apply flex items-center gap-2 border-b border-border px-4 py-3;
+  }
+  .link-add .combo { @apply w-64 shrink-0; }
+  .link-add .combo-input { @apply min-w-0; }
+  .link-add-note { @apply grow; }
+  .link-actions { @apply flex flex-wrap items-center gap-2; }
+
   .link-mates {
     @apply flex flex-col gap-2 border-t border-border px-4 py-3;
   }
