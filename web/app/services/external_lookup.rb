@@ -17,16 +17,22 @@ class ExternalLookup
   end
 
   def self.lookup(user_id)
-    build(get(uri_for(user_id)))
+    fetch(user_id)
   rescue StandardError => e
     Rails.logger.warn("#{name.underscore}: #{e.class} for #{user_id}")
     nil
   end
 
-  def self.get(uri)
+  def self.fetch(user_id)
+    build(get(uri_for(user_id)))
+  end
+
+  def self.get(uri, headers = {})
+    request = Net::HTTP::Get.new(uri)
+    headers.each { |name, value| request[name] = value }
     response = Net::HTTP.start(uri.host, uri.port, use_ssl: uri.scheme == "https",
       open_timeout: OPEN_TIMEOUT, read_timeout: READ_TIMEOUT) do |http|
-      http.request(Net::HTTP::Get.new(uri))
+      http.request(request)
     end
     Response.new(status: response.code.to_i, body: parse(response.body))
   end
