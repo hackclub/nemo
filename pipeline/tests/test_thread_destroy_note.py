@@ -207,6 +207,24 @@ def test_unremoved_timestamps_with_root_and_note_only_returns_root():
     assert guard_actions.unremoved_timestamps(values, "100.000", "100.500") == ["100.000"]
 
 
+def test_unremoved_timestamps_excludes_undeletable_replies():
+    values = messages("100.000", "100.100", "100.200")
+
+    assert guard_actions.unremoved_timestamps(values, "100.000", None, {"100.100"}) == ["100.200"]
+
+
+def test_unremoved_timestamps_falls_back_to_root_when_only_undeletable_replies_remain():
+    values = messages("100.000", "100.100")
+
+    assert guard_actions.unremoved_timestamps(values, "100.000", None, {"100.100"}) == ["100.000"]
+
+
+def test_unremoved_timestamps_is_empty_when_the_root_is_undeletable():
+    values = messages("100.000", "100.100")
+
+    assert guard_actions.unremoved_timestamps(values, "100.000", None, {"100.000", "100.100"}) == []
+
+
 def test_unremoved_timestamps_without_note_returns_root_only_when_no_replies():
     values = messages("100.000", "100.100")
 
@@ -271,18 +289,22 @@ def test_lock_destroyed_thread_leaves_a_thread_that_already_has_a_live_guard(mon
     assert adopted == []
 
 
-def run_destroy(monkeypatch, note_ts, refuse_deletes=False):
-    calls = {"opened": [], "adopted": [], "finished": []}
+def run_destroy(monkeypatch, note_ts, refuse_deletes=False, stamps=("100.000", "100.500"), refused=None):
+    calls = {"opened": [], "adopted": [], "finished": [], "removed": [], "noticed": []}
     guard_row = (9, guards.DESTROY, "C1", "100.000", "warned", "UMOD", None, None)
+    refused = refused or {}
 
     def remove(client, channel_id, ts):
-        if refuse_deletes:
-            raise RuntimeError("cant_delete_message")
+        error = refused.get(ts) or ("internal_error" if refuse_deletes else None)
+        if error:
+            raise RuntimeError(error)
+        calls["removed"].append(ts)
 
     monkeypatch.setattr(guard_actions, "session", lambda: _Session(Conn()))
     monkeypatch.setattr(guards, "by_id", lambda conn, guard_id: guard_row)
     monkeypatch.setattr(guards, "start", lambda conn, guard_id: None)
-    monkeypatch.setattr(guards, "transcript", lambda client, channel_id, thread_ts: messages("100.000", "100.500"))
+    monkeypatch.setattr(guards, "transcript", lambda client, channel_id, thread_ts: [
+        one for one in messages(*stamps) if one["ts"] not in calls["removed"]])
     monkeypatch.setattr(guards, "store_transcript", lambda *args: None)
     monkeypatch.setattr(guards, "add_progress", lambda *args: None)
     monkeypatch.setattr(guards, "refresh", lambda conn: 0)
@@ -293,7 +315,7 @@ def run_destroy(monkeypatch, note_ts, refuse_deletes=False):
     monkeypatch.setattr(guard_actions, "user_names", lambda client, found: {})
     monkeypatch.setattr(guard_actions, "post_note", lambda *args: note_ts)
     monkeypatch.setattr(guard_actions, "remove", remove)
-    monkeypatch.setattr(guard_actions, "post_destroy_notice", lambda *args: None)
+    monkeypatch.setattr(guard_actions, "post_destroy_notice", lambda *args: calls["noticed"].append(args))
     guard_actions.destroy(object(), 9)
     return calls
 
@@ -316,3 +338,29 @@ def test_destroy_that_fails_does_not_lock(monkeypatch):
     calls = run_destroy(monkeypatch, "100.500", refuse_deletes=True)
 
     assert calls["finished"] == ["failed"] and calls["opened"] == []
+
+
+def test_destroy_skips_replies_slack_will_not_delete(monkeypatch):
+    calls = run_destroy(monkeypatch, "100.500", stamps=("100.000", "100.100", "100.200", "100.500"),
+                        refused={"100.200": "cant_delete_message"})
+
+    assert calls["finished"] == ["done"]
+    assert calls["removed"] == ["100.100", "100.000"]
+    assert calls["noticed"][0][-2:] == (2, 1)
+    assert calls["opened"] == [(guards.LOCK, "C1", "100.000", "UMOD", "raid")]
+
+
+def test_destroy_with_an_undeletable_root_finishes_without_retrying(monkeypatch):
+    calls = run_destroy(monkeypatch, "100.500", refused={"100.000": "cant_delete_message"})
+
+    assert calls["finished"] == ["done"]
+    assert calls["removed"] == []
+    assert calls["noticed"][0][-2:] == (0, 1)
+
+
+def test_destroy_still_fails_on_errors_other_than_cant_delete(monkeypatch):
+    calls = run_destroy(monkeypatch, "100.500", stamps=("100.000", "100.100", "100.200", "100.500"),
+                        refused={"100.100": "cant_delete_message", "100.200": "internal_error"})
+
+    assert calls["finished"] == ["failed"]
+    assert calls["noticed"] == []

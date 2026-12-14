@@ -225,6 +225,18 @@ def test_post_destroy_notice_includes_message_count(monkeypatch):
         "Thread in <#C1> destroyed by <@UMOD> (42 messages, <https://fe/archive|archive>)"
 
 
+def test_post_destroy_notice_includes_undeletable_count(monkeypatch):
+    posted = []
+    monkeypatch.setattr(guard_actions.channel, "log_channel", lambda conn=None: "CLOGS")
+    monkeypatch.setattr(guard_actions, "archive_url", lambda channel_id, thread_ts: "https://fe/archive")
+    client = SimpleNamespace(chat_postMessage=lambda **kwargs: posted.append(kwargs))
+
+    guard_actions.post_destroy_notice(client, object(), "C1", THREAD, "UMOD", 11, 8)
+
+    assert posted[0]["text"] == \
+        "Thread in <#C1> destroyed by <@UMOD> (11 messages, 8 undeletable, <https://fe/archive|archive>)"
+
+
 def test_loop_bot_kick_notification_wakes_kick_drain(loop_listener):
     listener, wake_names = loop_listener
 

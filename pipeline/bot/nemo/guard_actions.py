@@ -58,10 +58,12 @@ def archive_url(channel_id, thread_ts):
     return channel.app_url(f"/cdn/destroy/{channel_id}_{thread_ts}")
 
 
-def post_destroy_notice(client, conn, channel_id, thread_ts, by, deleted=0):
+def post_destroy_notice(client, conn, channel_id, thread_ts, by, deleted=0, undeletable=0):
     noun = "message" if deleted == 1 else "messages"
     url = archive_url(channel_id, thread_ts)
-    counts = f"{deleted} {noun}" + (f", <{url}|archive>" if url else "")
+    counts = (f"{deleted} {noun}"
+              + (f", {undeletable} undeletable" if undeletable else "")
+              + (f", <{url}|archive>" if url else ""))
     notice = f"Thread in <#{channel_id}> destroyed by <@{by}> ({counts})"
 
     log_channel_id = channel.log_channel(conn)
@@ -119,10 +121,14 @@ def lock_destroyed_thread(conn, destroy_id, channel_id, thread_ts, by, note_ts):
     return lock_id
 
 
-def unremoved_timestamps(messages, thread_ts, note_ts=None):
-    excluded_ts = {thread_ts, note_ts} if note_ts else {thread_ts}
+def unremoved_timestamps(messages, thread_ts, note_ts=None, undeletable=()):
+    excluded_ts = {thread_ts, *undeletable}
+    if note_ts:
+        excluded_ts.add(note_ts)
     stamps = [one["ts"] for one in messages if one.get("ts") and one["ts"] not in excluded_ts]
-    return stamps or [thread_ts]
+    if stamps or thread_ts in undeletable:
+        return stamps
+    return [thread_ts]
 
 
 def user_names(client, messages):
@@ -171,6 +177,7 @@ def destroy(client, guard_id):
     note_ts = post_note(client, gid, channel_id, thread_ts, by)
 
     deleted, failed = 0, None
+    undeletable = set()
     for _ in range(guards.MAX_PASSES):
         try:
             messages = guards.transcript(client, channel_id, thread_ts)
@@ -180,21 +187,27 @@ def destroy(client, guard_id):
             failed = str(failure)[:200]
             break
 
-        stamps = unremoved_timestamps(messages, thread_ts, note_ts)
+        stamps = unremoved_timestamps(messages, thread_ts, note_ts, undeletable)
+        if not stamps:
+            break
 
-        removed_count = 0
+        removed_count, errored_count = 0, 0
         for ts in stamps:
             try:
                 remove(client, channel_id, ts)
                 removed_count += 1
             except Exception as failure:
                 log.warning("nemo: guard %s could not delete %s: %s", gid, ts, failure)
+                if CANT_DELETE in str(failure):
+                    undeletable.add(ts)
+                else:
+                    errored_count += 1
 
         deleted += removed_count
         with session() as conn:
             guards.add_progress(conn, gid, removed_count)
 
-        if removed_count == 0:
+        if removed_count == 0 and errored_count:
             failed = "slack refused every delete in a pass"
             break
         if stamps == [thread_ts]:
@@ -207,12 +220,12 @@ def destroy(client, guard_id):
             locked = lock_destroyed_thread(conn, gid, channel_id, thread_ts, by, note_ts)
         guards.refresh(conn)
         if not failed:
-            post_destroy_notice(client, conn, channel_id, thread_ts, by, deleted)
+            post_destroy_notice(client, conn, channel_id, thread_ts, by, deleted, len(undeletable))
 
     if locked:
         log.info("nemo: guard %s locked %s under the note", locked, thread_ts)
 
-    log.info("nemo: guard %s destroyed %s message(s)%s", gid, deleted,
+    log.info("nemo: guard %s destroyed %s message(s), %s undeletable%s", gid, deleted, len(undeletable),
              f", stopped on {failed}" if failed else "")
     return deleted
 
