@@ -58,13 +58,15 @@ def archive_url(channel_id, thread_ts):
     return channel.app_url(f"/cdn/destroy/{channel_id}_{thread_ts}")
 
 
-def post_destroy_notice(client, conn, channel_id, thread_ts, by, deleted=0, undeletable=0):
+def post_destroy_notice(client, conn, channel_id, thread_ts, by, deleted=0, undeletable=0, reason=None):
     noun = "message" if deleted == 1 else "messages"
     url = archive_url(channel_id, thread_ts)
     counts = (f"{deleted} {noun}"
               + (f", {undeletable} undeletable" if undeletable else "")
               + (f", <{url}|archive>" if url else ""))
-    notice = f"Thread in <#{channel_id}> destroyed by <@{by}> ({counts})"
+    single_line = " ".join((reason or "").split())
+    reason_part = f" for *{single_line}*" if single_line else ""
+    notice = f"Thread in <#{channel_id}> destroyed by <@{by}>{reason_part} ({counts})"
 
     log_channel_id = channel.log_channel(conn)
     if not log_channel_id:
@@ -220,7 +222,8 @@ def destroy(client, guard_id):
             locked = lock_destroyed_thread(conn, gid, channel_id, thread_ts, by, note_ts)
         guards.refresh(conn)
         if not failed:
-            post_destroy_notice(client, conn, channel_id, thread_ts, by, deleted, len(undeletable))
+            reason = guards.reason_of(conn, gid)
+            post_destroy_notice(client, conn, channel_id, thread_ts, by, deleted, len(undeletable), reason)
 
     if locked:
         log.info("nemo: guard %s locked %s under the note", locked, thread_ts)

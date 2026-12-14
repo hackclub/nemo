@@ -1252,7 +1252,7 @@ module FdHelper
     reports = kase.reports.to_a
     return case_roots[kase.id]&.author_user_id || kase.opened_by if reports.empty?
 
-    reports.reject(&:anonymous?).first&.reporter_user_id
+    reports.sort_by { |report| [report.received_at, report.id] }.reject(&:anonymous?).first&.reporter_user_id
   end
 
   ANONYMOUS_FACE_FILE = Rails.public_path.join("anonymous.png")

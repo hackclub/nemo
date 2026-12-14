@@ -346,7 +346,7 @@ def test_destroy_skips_replies_slack_will_not_delete(monkeypatch):
 
     assert calls["finished"] == ["done"]
     assert calls["removed"] == ["100.100", "100.000"]
-    assert calls["noticed"][0][-2:] == (2, 1)
+    assert calls["noticed"][0][-3:] == (2, 1, "raid")
     assert calls["opened"] == [(guards.LOCK, "C1", "100.000", "UMOD", "raid")]
 
 
@@ -355,7 +355,7 @@ def test_destroy_with_an_undeletable_root_finishes_without_retrying(monkeypatch)
 
     assert calls["finished"] == ["done"]
     assert calls["removed"] == []
-    assert calls["noticed"][0][-2:] == (0, 1)
+    assert calls["noticed"][0][-3:] == (0, 1, "raid")
 
 
 def test_destroy_still_fails_on_errors_other_than_cant_delete(monkeypatch):

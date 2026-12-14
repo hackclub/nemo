@@ -219,10 +219,32 @@ def test_post_destroy_notice_includes_message_count(monkeypatch):
     monkeypatch.setattr(guard_actions, "archive_url", lambda channel_id, thread_ts: "https://fe/archive")
     client = SimpleNamespace(chat_postMessage=lambda **kwargs: posted.append(kwargs))
 
-    guard_actions.post_destroy_notice(client, object(), "C1", THREAD, "UMOD", 42)
+    guard_actions.post_destroy_notice(client, object(), "C1", THREAD, "UMOD", 42, 0, "raid")
 
     assert posted[0]["text"] == \
-        "Thread in <#C1> destroyed by <@UMOD> (42 messages, <https://fe/archive|archive>)"
+        "Thread in <#C1> destroyed by <@UMOD> for *raid* (42 messages, <https://fe/archive|archive>)"
+
+
+def test_post_destroy_notice_collapses_reason_to_one_line(monkeypatch):
+    posted = []
+    monkeypatch.setattr(guard_actions.channel, "log_channel", lambda conn=None: "CLOGS")
+    monkeypatch.setattr(guard_actions, "archive_url", lambda channel_id, thread_ts: None)
+    client = SimpleNamespace(chat_postMessage=lambda **kwargs: posted.append(kwargs))
+
+    guard_actions.post_destroy_notice(client, object(), "C1", THREAD, "UMOD", 3, 0, "  raid\n\nspam  links ")
+
+    assert posted[0]["text"] == "Thread in <#C1> destroyed by <@UMOD> for *raid spam links* (3 messages)"
+
+
+def test_post_destroy_notice_omits_empty_reason(monkeypatch):
+    posted = []
+    monkeypatch.setattr(guard_actions.channel, "log_channel", lambda conn=None: "CLOGS")
+    monkeypatch.setattr(guard_actions, "archive_url", lambda channel_id, thread_ts: None)
+    client = SimpleNamespace(chat_postMessage=lambda **kwargs: posted.append(kwargs))
+
+    guard_actions.post_destroy_notice(client, object(), "C1", THREAD, "UMOD", 3, 0, None)
+
+    assert posted[0]["text"] == "Thread in <#C1> destroyed by <@UMOD> (3 messages)"
 
 
 def test_post_destroy_notice_includes_undeletable_count(monkeypatch):
@@ -231,10 +253,10 @@ def test_post_destroy_notice_includes_undeletable_count(monkeypatch):
     monkeypatch.setattr(guard_actions, "archive_url", lambda channel_id, thread_ts: "https://fe/archive")
     client = SimpleNamespace(chat_postMessage=lambda **kwargs: posted.append(kwargs))
 
-    guard_actions.post_destroy_notice(client, object(), "C1", THREAD, "UMOD", 11, 8)
+    guard_actions.post_destroy_notice(client, object(), "C1", THREAD, "UMOD", 11, 8, "raid")
 
     assert posted[0]["text"] == \
-        "Thread in <#C1> destroyed by <@UMOD> (11 messages, 8 undeletable, <https://fe/archive|archive>)"
+        "Thread in <#C1> destroyed by <@UMOD> for *raid* (11 messages, 8 undeletable, <https://fe/archive|archive>)"
 
 
 def test_loop_bot_kick_notification_wakes_kick_drain(loop_listener):
