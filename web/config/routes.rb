@@ -153,6 +153,9 @@ Rails.application.routes.draw do
       resources :tags, only: [:create, :destroy], controller: "case_tags"
       resources :threads, only: [:show, :create, :destroy], controller: "case_threads"
       resources :thread_locks, only: [:update, :destroy]
+      resources :coppa_children, only: [] do
+        post :retry, on: :member
+      end
     end
   end
 

@@ -156,6 +156,9 @@
           <%= opens_modal "case.act", "Log an action", opens: "log-action", on: @case %>
         </div>
       </div>
+      <% if @coppa_children.any? %>
+        <%= render "coppa_children", children: @coppa_children, kase: @case %>
+      <% end %>
       <% if @thread_guards.any? %>
         <%= render "thread_guards", guards: @thread_guards, names: names, kase: @case %>
       <% end %>
