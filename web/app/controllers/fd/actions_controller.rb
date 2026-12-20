@@ -26,7 +26,8 @@ module Fd
       writing do
         subjects_added = lock ? [] : target_user_ids.select { |user_id| add_target_subject(kase, user_id) }
         if guard
-          attach_existing_guard(kase, guard)
+          attached = attach_existing_guard(kase, guard)
+          CoppaChild.queue_for(attached, by: current_account.user_id)
         elsif lock
           audit(log_thread_lock(kase, lock), "performed")
         else
@@ -34,6 +35,7 @@ module Fd
             action = log_action(kase, Time.current, user_id)
             audit(action, "performed")
             opened_guards << enforce(kase, action)
+            CoppaChild.queue_for(action, by: current_account.user_id)
             added = action.log_additional!(additional_type_keys)
             added.each { |one| audit(one, "performed") }
             logged.concat([action, *added])
@@ -77,6 +79,7 @@ module Fd
         changed.each do |member|
           member.save!
           audit(member, "edited")
+          CoppaChild.queue_for(member, by: current_account.user_id)
         end
       end
       redirect_to fd_case_path(kase, tab: "actions"), notice: "Action updated"

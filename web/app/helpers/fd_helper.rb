@@ -1640,6 +1640,22 @@ module FdHelper
     tag.span(label, class: "state #{tone}")
   end
 
+  COPPA_STAGE_CHIP = {
+    "queued" => ["Sending to COPPABot", "state-warn"],
+    "created" => ["In COPPABot", "state-good"],
+    "scheduled" => ["Deactivation reported", "state-good"],
+    "deactivated" => ["Deactivated, reported", "state-good"],
+    "schedule_cancelled" => ["Cancellation reported", "state-good"],
+    "failed" => ["COPPABot failed", "state-crit"]
+  }.freeze
+
+  def coppa_stage_chip(child)
+    label, tone = COPPA_STAGE_CHIP.fetch(child.stage)
+    return ["Retrying", "state-warn"] if child.failing? && !child.gave_up?
+
+    [label, tone]
+  end
+
   GUARD_ENFORCEMENT_CHIP = {
     "held" => ["Enforced", "state-good"],
     "pending" => ["Pending", "state-warn"],

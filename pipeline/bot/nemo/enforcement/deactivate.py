@@ -1,7 +1,7 @@
 import logging
 
 from bot.core import privileged
-from bot.nemo import memberguards
+from bot.nemo import coppabot, memberguards
 
 log = logging.getLogger("bot.nemo")
 
@@ -29,7 +29,10 @@ def enforce(client, conn, guard):
                     guard["id"], guard["subject_id"], outcome)
         return False
 
-    memberguards.mark_enforced(conn, guard["id"], dry_run=outcome in DRY_RUN_OUTCOMES)
+    dry_run = outcome in DRY_RUN_OUTCOMES
+    memberguards.mark_enforced(conn, guard["id"], dry_run=dry_run)
+    if not dry_run:
+        coppabot.note_deactivated(conn, guard["id"])
     memberguards.record_enforcement(conn, guard["id"], guard["subject_id"], None,
                           DEACTIVATED, detail=outcome)
     log.warning("nemo: deactivation %s is now held on %s (%s)",
