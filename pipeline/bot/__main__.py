@@ -4,6 +4,7 @@ import os
 import signal
 import sys
 import threading
+import time
 
 from dotenv import load_dotenv
 from slack_bolt.adapter.socket_mode import SocketModeHandler
@@ -15,10 +16,12 @@ from lib.config import DATABASE
 from lib.db import SeededDeployment, refuse_if_seeded
 from lib.heartbeat import heartbeat_loop
 from lib.paths import ENV_FILE
+from lib.turn import mark_ready, take_turn
 
 log = logging.getLogger("bot")
 
 WORKER = "bot"
+DRAIN_SECONDS = 5
 
 
 def parse_args(argv):
@@ -148,15 +151,7 @@ def main(argv=None):
         shutdown()
         return 78
 
-    built, workers = wire(apps)
-    socket_handlers, server = [], None
-    if slack_connection.socket_mode_enabled():
-        socket_handlers = [start_socket_mode(name, app) for name, app in built.items()]
-    else:
-        server = start_http_server(built)
     stopping = threading.Event()
-
-    start_loops(workers, stopping)
 
     def stop(*_):
         stopping.set()
@@ -164,13 +159,26 @@ def main(argv=None):
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
 
-    log.info("bot: up, %s", " and ".join(apps))
-    with heartbeat_loop(worker(apps), lambda: app_list(apps)):
-        stopping.wait()
+    built, workers = wire(apps)
+    socket_handlers, server = [], None
+    if not slack_connection.socket_mode_enabled():
+        server = start_http_server(built)
+        mark_ready()
+
+    turn = take_turn(worker(apps), stopping)
+    if turn:
+        if server is None:
+            socket_handlers = [start_socket_mode(name, app) for name, app in built.items()]
+        start_loops(workers, stopping)
+        log.info("bot: up, %s", " and ".join(apps))
+        with heartbeat_loop(worker(apps), lambda: app_list(apps)):
+            stopping.wait()
 
     for handler in socket_handlers:
         handler.close()
     if server:
+        # Requests keep arriving until the load balancer notices this copy is going.
+        time.sleep(DRAIN_SECONDS)
         server.stop()
     shutdown()
     log.info("bot: stopped")
