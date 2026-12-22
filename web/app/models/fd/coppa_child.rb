@@ -3,12 +3,23 @@ module Fd
     self.table_name = "fd.coppa_children"
 
     CATEGORY = "under_13".freeze
+    GRACE = 48.hours
 
     belongs_to :kase, class_name: "Fd::Case", foreign_key: :case_id, inverse_of: false
     belongs_to :guard, class_name: "Fd::MemberGuard", foreign_key: :guard_id, optional: true,
       inverse_of: false
 
     scope :oldest_first, -> { order(:queued_at, :id) }
+
+    def self.suggested_subjects(kase, children: for_cases(kase.family_ids))
+      return [] if kase.resolved? || kase.category_key != CATEGORY
+
+      subjects = kase.subject_user_ids - children.map(&:subject_id)
+      return [] if subjects.empty?
+
+      subjects - MemberGuard.active_or_scheduled
+        .where(kind: MemberGuard::DEACTIVATION, subject_id: subjects).pluck(:subject_id)
+    end
 
     def self.wanted_for?(action)
       action.category_key == CATEGORY && !action.reversed? && action.targets_member? &&

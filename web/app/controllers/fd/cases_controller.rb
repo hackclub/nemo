@@ -29,6 +29,7 @@ module Fd
       @live_actions = @actions.reject(&:reversed?)
       @thread_guards = ThreadGuard.for_case(family).newest_first.to_a
       @coppa_children = CoppaChild.for_cases(family).to_a
+      @coppa_suggested = CoppaChild.suggested_subjects(@case, children: @coppa_children)
       @thread_locks = ThreadGuard.selectable_locks(family)
       @locks_logged = Action.thread_guards_logged_on(family)
       @guards_logged = Action.guards_logged_on(family)

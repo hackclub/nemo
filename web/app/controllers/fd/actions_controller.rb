@@ -13,7 +13,7 @@ module Fd
       error = guard ? existing_guard_error(kase, guard) : action_error(kase)
       error ||= "Not permitted to resolve cases" if resolve_case? && !current_account.may?("case.resolve", kase)
       if error
-        return redirect_to(fd_case_path(kase, do: "action"),
+        return redirect_to(fd_case_path(kase, do: params[:from] == "coppa" ? "coppa" : "action"),
           alert: (error unless flash[:field_error]))
       end
 
