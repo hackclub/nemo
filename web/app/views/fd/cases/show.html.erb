@@ -135,6 +135,15 @@
     </div>
   <% end %>
 
+  <% if @coppa_suggested.any? %>
+    <% gate, gated_on = why_not("case.act", @case) ? ["case.act", @case] : ["member.deactivate", nil] %>
+    <div class="merge-strip coppa-suggest">
+      <span class="closed-what">Suggested · deactivate in 48 hours and open a COPPA case</span>
+      <%= opens_modal gate, "Deactivate & open COPPA case", opens: "coppa-case", on: gated_on,
+            css: "btn btn-primary btn-sm closed-do" %>
+    </div>
+  <% end %>
+
   <div class="<%= @tab == "report" ? "card report-solo" : "case-tab-body" %>">
     <% if @tab == "report" %>
       <%= render "chat", kase: @case, reports: @reports, chat: @chat, earlier: @earlier_count,
@@ -341,6 +350,10 @@
     </div>
   <% end %>
   </div>
+<% end %>
+
+<% if @coppa_suggested.any? && why_not("case.act", @case).nil? && why_not("member.deactivate").nil? %>
+  <%= render "coppa_modal", kase: @case, subjects: @coppa_suggested %>
 <% end %>
 
 <%= render layout: "fd/modal", locals: { id: "set-category",

@@ -105,4 +105,67 @@ class FdCoppaChildrenTest < ActionDispatch::IntegrationTest
     assert_equal 0, child.attempts
     assert_redirected_to fd_case_path(@kase, tab: "actions")
   end
+
+  test "an under 13 case suggests deactivating with a 48 hour start" do
+    sign_in_as(@me)
+    kase = make_case(subject: "UFAKEKID", category_key: "under_13")
+
+    get fd_case_path(kase)
+
+    assert_select ".coppa-suggest button[data-modal-open=coppa-case]"
+    assert_select "[data-modal-id-value=coppa-case]" do
+      assert_select "input[name='target_user_ids[]'][value=UFAKEKID][checked]"
+      date = css_select("[data-modal-id-value=coppa-case] input[name=starts_on]").first["value"]
+      time = css_select("[data-modal-id-value=coppa-case] input[name=starts_time]").first["value"]
+      assert_in_delta 48.hours.from_now.to_i, Time.zone.parse("#{date} #{time}").to_i, 120
+    end
+  end
+
+  test "taking the suggestion schedules the deactivation, queues coppabot and clears it" do
+    sign_in_as(@me)
+    kase = make_case(subject: "UFAKEKID", category_key: "under_13")
+    starts = 48.hours.from_now
+
+    post fd_case_actions_path(kase), params: {
+      type_key: "perma_ban", category_key: "under_13", from: "coppa", reason: "Under 13",
+      target_user_ids: ["UFAKEKID"], starts_on: starts.to_date.iso8601, starts_time: starts.strftime("%H:%M")
+    }
+
+    child = Fd::CoppaChild.where(case_id: kase.id).sole
+    assert child.guard.scheduled?
+    assert_in_delta starts.to_i, child.guard.starts_at.to_i, 60
+    get fd_case_path(kase)
+    assert_select ".coppa-suggest", count: 0
+  end
+
+  test "a case with several people makes you pick who is under 13" do
+    sign_in_as(@me)
+    kase = make_case(subject: "UFAKEKID", category_key: "under_13")
+    kase.add_subject!("UOTHERKID")
+
+    get fd_case_path(kase)
+
+    assert_select "[data-modal-id-value=coppa-case] input[name='target_user_ids[]']", count: 2
+    assert_select "[data-modal-id-value=coppa-case] input[name='target_user_ids[]'][checked]", count: 0
+  end
+
+  test "an error returns to the coppa dialog" do
+    sign_in_as(@me)
+    kase = make_case(subject: "UFAKEKID", category_key: "under_13")
+
+    post fd_case_actions_path(kase), params: { type_key: "perma_ban", category_key: "under_13", from: "coppa" }
+
+    assert_redirected_to fd_case_path(kase, do: "coppa")
+    assert_equal 0, Fd::CoppaChild.count
+  end
+
+  test "other and resolved cases suggest nothing" do
+    sign_in_as(@me)
+    [make_case(category_key: "spam"),
+     make_case(category_key: "under_13", resolved_at: Time.current, resolution: "no_action")].each do |kase|
+      get fd_case_path(kase)
+      assert_response :success
+      assert_select ".coppa-suggest", count: 0
+    end
+  end
 end
