@@ -9,18 +9,17 @@ from ingest.channel_replies_pull import LIVE as replies_pool
 from ingest.channel_replies_pull import run as walk_replies
 from lib import settings, shards, work
 from lib.db import (
-    AlreadyRunningError,
     SeededDeployment,
     SyncCancelled,
     cancel_scope,
     connect,
     refuse_if_seeded,
     set_worker,
-    instance_lock,
     clear_stale_sessions,
 )
 from lib.heartbeat import heartbeat_loop, pause_stale_lane
 from lib.paths import ENV_FILE
+from lib.turn import take_turn
 
 WORKER = "archive_worker"
 DEFAULT_POLL_SECONDS = 300
@@ -126,15 +125,19 @@ def main():
     load_dotenv(ENV_FILE)
     set_worker(WORKER)
     shards.report()
-    try:
-        with instance_lock(WORKER):
-            return serve()
-    except AlreadyRunningError as error:
-        print(f"{WORKER}: {error}")
-        return 1
+    stopping = threading.Event()
+
+    def stop(*_):
+        stopping.set()
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+
+    turn = take_turn(WORKER, stopping)
+    return serve(stopping) if turn else 0
 
 
-def serve():
+def serve(stopping):
     with connect() as conn:
         try:
             refuse_if_seeded(conn)
@@ -144,14 +147,7 @@ def serve():
         for run_id, source in clear_stale_sessions(conn):
             print(f"{WORKER}: abandoned run {run_id} ({source}) from an earlier boot")
 
-    stopping = threading.Event()
     state = {name: "starting" for name, *_ in LANES}
-
-    def stop(*_):
-        stopping.set()
-
-    signal.signal(signal.SIGTERM, stop)
-    signal.signal(signal.SIGINT, stop)
 
     print(f"{WORKER}: {len(LANES)} lane(s) running")
     with heartbeat_loop(WORKER, lambda: note(state)):

@@ -16,6 +16,13 @@ py() {
   cd "$PIPELINE" && PGOPTIONS="${PGOPTIONS:-} -c lock_timeout=${NEMO_LOCK_TIMEOUT:-3000}" PYTHONPATH=. "$PY" "$@"
 }
 
+# Python has to be the container's main process, or the stop signal never reaches it.
+run_py() {
+  cd "$PIPELINE" || exit 1
+  export PGOPTIONS="${PGOPTIONS:-} -c lock_timeout=${NEMO_LOCK_TIMEOUT:-3000}" PYTHONPATH=.
+  exec "$PY" "$@"
+}
+
 usage() {
   cat <<'TXT'
 nemo <role> [args]
@@ -66,19 +73,19 @@ case "$ROLE" in
     exec ./bin/thrust ./bin/rails server "$@"
     ;;
   bot)
-    py -m bot "$@"
+    run_py -m bot "$@"
     ;;
   sync)
-    py -m jobs.sync_worker "$@"
+    run_py -m jobs.sync_worker "$@"
     ;;
   history)
-    py -m jobs.member_history_worker "$@"
+    run_py -m jobs.member_history_worker "$@"
     ;;
   archive)
-    py -m jobs.archive_worker "$@"
+    run_py -m jobs.archive_worker "$@"
     ;;
   audit)
-    py -m jobs.audit_worker "$@"
+    run_py -m jobs.audit_worker "$@"
     ;;
   transform)
     export NEMO_LOCK_TIMEOUT="${NEMO_LOCK_TIMEOUT:-60000}"
