@@ -188,6 +188,7 @@
     font-size: var(--t-body);
   }
   .case-record > .merge-strip { margin-bottom: calc(var(--s-xs) * -1); }
+  .coppa-suggest { align-items: center; gap: var(--s-xs); padding-block: 6px; }
   .closed-do { margin-left: auto; flex: none; }
   .closed-why { color: var(--ink-3); font-size: var(--t-small); }
 

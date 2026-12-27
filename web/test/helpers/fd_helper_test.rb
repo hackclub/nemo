@@ -13,6 +13,33 @@ class FdHelperTest < ActionView::TestCase
     Array.new(count) { Fd::CaseTimeline::Entry.new(at: Time.current, title: "x") }
   end
 
+  test "copyable_email renders a copy button wrapped in email_off" do
+    html = copyable_email("kid@school.example")
+
+    assert_match(/\A<!--email_off--><button[^>]*class="copy-text"[^>]*data-controller="copy"/, html)
+    assert_includes html, %(<span class="mono" data-copy-target="source">kid@school.example</span>)
+    assert html.end_with?("<!--/email_off-->")
+  end
+
+  test "copy_text renders a labelled copy button and nothing for blank text" do
+    html = copy_text("UABC123", label: "Copy Slack ID")
+
+    assert_includes html, %(aria-label="Copy Slack ID")
+    assert_includes html, %(<span class="mono" data-copy-target="source">UABC123</span>)
+    assert_nil copy_text("", label: "Copy Slack ID")
+  end
+
+  test "copyable_email returns nil for a blank address" do
+    assert_nil copyable_email("")
+    assert_nil copyable_email(nil)
+  end
+
+  test "identity_line renders the email as a copy button" do
+    identity = Struct.new(:email, :refused?, :purged?).new("kid@school.example", false, false)
+
+    assert_includes identity_line(identity), %(data-controller="copy")
+  end
+
   test "channel_mention links to the fd channel page in the top frame" do
     html = channel_mention("C0BE6N4G2BA")
 

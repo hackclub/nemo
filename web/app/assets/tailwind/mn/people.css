@@ -82,9 +82,10 @@
   .member-hero-sub { @apply truncate text-sm text-muted-foreground; }
   .member-hero-do { @apply ml-auto flex flex-wrap items-center justify-end gap-2; }
   .member-facts.fact-grid {
-    @apply grid-cols-2 border-t border-b-0 @lg:grid-cols-3 @5xl:grid-cols-6;
+    @apply grid-cols-2 border-t border-b-0 @lg:grid-cols-4 @5xl:grid-cols-8;
   }
-  .member-facts.has-links { @apply @lg:grid-cols-4 @5xl:grid-cols-8; }
+  .member-facts.has-links { @apply @lg:grid-cols-5 @5xl:grid-cols-5; }
+  .member-facts turbo-frame { display: contents; }
   .member-facts .fact-go {
     @apply cursor-pointer text-foreground underline decoration-border underline-offset-4 hover:text-primary hover:decoration-primary;
   }
@@ -328,8 +329,9 @@
     white-space: nowrap;
   }
   .locked svg { flex: none; color: var(--ink-4); }
-  .locked > span { @apply min-w-0 truncate; }
+  .locked > span, .locked > .copy-text { @apply min-w-0 truncate; }
   .member-facts dd.fact-one > .locked { @apply max-w-full; }
+  .member-facts dd.fact-one > .copy-text { @apply max-w-full truncate; }
   .idline { font-size: var(--t-small); color: var(--ink-3); }
   .was {
     font-family: var(--font-mono);
@@ -723,6 +725,14 @@
 
 @layer components {
   .link-why { min-width: 16rem; }
+
+  .link-add {
+    @apply flex items-center gap-2 border-b border-border px-4 py-3;
+  }
+  .link-add .combo { @apply w-64 shrink-0; }
+  .link-add .combo-input { @apply min-w-0; }
+  .link-add-note { @apply grow; }
+  .link-actions { @apply flex flex-wrap items-center gap-2; }
 
   .link-mates {
     @apply flex flex-col gap-2 border-t border-border px-4 py-3;

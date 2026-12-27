@@ -106,12 +106,15 @@ Rails.application.routes.draw do
       resource :split, only: [:create], controller: "cluster_splits"
     end
     resources :link_verdicts, only: [:create], path: "links/verdicts"
+    resources :manual_links, only: [:create, :destroy], path: "links/manual"
     resources :members, only: [:index, :show] do
       resources :notes, only: [:create, :update, :destroy], controller: "member_notes"
       resources :guards, only: [:create, :update, :destroy], controller: "member_guards"
       resource :reactivation, only: [:create]
       resource :standing, only: [:show], controller: "member_standings"
       resource :logins, only: [:show], controller: "member_logins"
+      resource :hackatime, only: [:show], controller: "member_hackatimes"
+      resource :idv, only: [:show], controller: "member_idvs"
       resources :mentions, only: [:index], controller: "member_mentions"
       get "mentions/:channel_id/:ts", to: "member_mentions#show", as: :mention,
           constraints: { channel_id: /[A-Z0-9]+/, ts: /\d+\.\d+/ }, format: false
@@ -150,6 +153,9 @@ Rails.application.routes.draw do
       resources :tags, only: [:create, :destroy], controller: "case_tags"
       resources :threads, only: [:show, :create, :destroy], controller: "case_threads"
       resources :thread_locks, only: [:update, :destroy]
+      resources :coppa_children, only: [] do
+        post :retry, on: :member
+      end
     end
   end
 

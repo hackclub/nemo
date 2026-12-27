@@ -72,12 +72,20 @@
       <dl class="fact-grid member-facts <%= "has-links" if @member_links %>">
         <div class="fact">
           <dt>Slack ID</dt>
-          <dd class="mono fact-one"><%= @user_id %></dd>
+          <dd class="fact-one"><%= copy_text(@user_id, label: "Copy Slack ID", css: nil) %></dd>
         </div>
         <div class="fact">
           <dt>Email</dt>
           <dd class="fact-one <%= "is-none" unless @identity&.email.present? && !@identity.refused? && !@identity.purged? %>"><%= identity_line(@identity) %></dd>
           <% if throwaway_email?(@identity) %><dd class="fact-flag"><span class="state state-warn">Throwaway domain</span></dd><% end %>
+        </div>
+        <div class="fact">
+          <%= render "remote_fact", id: "member-hackatime", label: "Hackatime trust", text: "Loading",
+                none: true, tone: nil, src: fd_member_hackatime_path(@user_id) %>
+        </div>
+        <div class="fact">
+          <%= render "remote_fact", id: "member-idv", label: "IDV", text: "Loading",
+                none: true, tone: nil, src: fd_member_idv_path(@user_id) %>
         </div>
         <div class="fact">
           <dt>Joined</dt>

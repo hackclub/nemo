@@ -1,0 +1,33 @@
+<%= render layout: "fd/modal", locals: { id: "coppa-case", title: "Deactivate & open COPPA case",
+      sub: "case #{kase.id}", open: params[:do] == "coppa" } do %>
+  <%= form_with url: fd_case_actions_path(kase), method: :post, html: { autocomplete: "off" } do %>
+    <%= hidden_field_tag :type_key, "perma_ban", id: nil %>
+    <%= hidden_field_tag :category_key, Fd::CoppaChild::CATEGORY, id: nil %>
+    <%= hidden_field_tag :from, "coppa", id: nil %>
+    <div class="modal-body">
+      <div class="field-label">
+        <span>Who is under 13?</span>
+        <span class="also-row">
+          <% subjects.each do |user_id| %>
+            <label class="opt also-opt">
+              <%= check_box_tag "target_user_ids[]", user_id, kase.subject_user_ids.one?, class: "tick", id: nil %>
+              <span class="opt-label"><%= names[user_id] %></span>
+            </label>
+          <% end %>
+        </span>
+      </div>
+      <%= render "fd/start_fields", label: zoned_label("Deactivates"), required: true,
+            current: Fd::CoppaChild::GRACE.from_now %>
+      <label class="field-label">
+        Reason
+        <%= text_area_tag :reason, submitted_value(:reason).presence || "Under 13", rows: 3,
+              class: "textarea", id: nil %>
+      </label>
+      <%= field_wrong(:reason) %>
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn btn-ghost" data-action="click->modal#close">Cancel</button>
+      <%= submit_tag "Schedule & open COPPA case", class: "btn btn-primary" %>
+    </div>
+  <% end %>
+<% end %>

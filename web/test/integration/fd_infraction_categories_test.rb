@@ -17,21 +17,21 @@ class FdInfractionCategoriesTest < ActionDispatch::IntegrationTest
     response.body
   end
 
-  test "configuration categories tab lists 22 categories with key and Retire action" do
+  test "configuration categories tab lists 23 categories with key and Retire action" do
     categories_tab
 
-    assert_select ".data-table tbody tr", 22
+    assert_select ".data-table tbody tr", 23
     assert_select ".data-table td.mono", "impersonation"
     assert_select "[data-modal-id-value=add-category]"
     assert_select "form[action=?] button", retire_fd_infraction_category_path("spam"), text: "Retire"
   end
 
-  test "infraction categories create derives the key from the label and appends position 23" do
+  test "infraction categories create derives the key from the label and appends position 24" do
     post fd_infraction_categories_path, params: { label: "Raid coordination" }
 
     added = category("raid_coordination")
     assert_equal "Raid coordination", added.label
-    assert_equal 23, added.position
+    assert_equal 24, added.position
     assert_equal "Raid coordination added", flash[:notice]
     assert audited("raid_coordination", "added").exists?
   end
@@ -46,7 +46,7 @@ class FdInfractionCategoriesTest < ActionDispatch::IntegrationTest
     post fd_infraction_categories_path, params: { label: "  " }
 
     assert_equal "Enter a label", flash[:alert]
-    assert_equal 22, Fd::InfractionCategory.count
+    assert_equal 23, Fd::InfractionCategory.count
   end
 
   test "infraction categories update changes the label and writes a renamed audit entry" do

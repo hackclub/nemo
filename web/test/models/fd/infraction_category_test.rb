@@ -4,8 +4,8 @@ module Fd
   class InfractionCategoryTest < ActiveSupport::TestCase
     setup { Current.categories = nil }
 
-    test "active_keys returns 22 keys starting with nos and label resolves from the table" do
-      assert_equal 22, InfractionCategory.active_keys.size
+    test "active_keys returns 23 keys starting with nos and label resolves from the table" do
+      assert_equal 23, InfractionCategory.active_keys.size
       assert_equal "nos", InfractionCategory.active_keys.first
       assert_equal "Spam, mass pings or invites", InfractionCategory.label("spam")
       assert_equal "Disruption or trolling", InfractionCategory.label("disruption")

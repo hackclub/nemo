@@ -19,9 +19,9 @@ def parse_purge(text, current_channel_id=CURRENT_CHANNEL_ID):
 
 
 def test_parse_request_number_only_targets_current_channel():
-    request, problem = parse_purge("50")
+    request, error = parse_purge("50")
 
-    assert problem is None
+    assert error is None
     assert request == purge_requests.Request(CURRENT_CHANNEL_ID, None, 50, None)
 
 

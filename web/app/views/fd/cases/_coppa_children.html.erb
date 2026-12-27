@@ -1,0 +1,48 @@
+<div class="list coppa-child-list">
+  <% children.each do |child| %>
+    <% label, tone = coppa_stage_chip(child) %>
+    <div class="lrow">
+      <span class="evdot <%= child.gave_up? ? "crit" : "act" %>" aria-hidden="true">
+        <%= case_action_button("act", nil) %>
+      </span>
+      <span class="grow">
+        <span class="lrow-head">
+          <b>COPPABot · <%= member_link(child.subject_id) %></b>
+          <span class="state <%= tone %>"><%= label %></span>
+          <% if child.coppabot_status.present? %>
+            <span class="state"><%= child.coppabot_status.tr("_", " ") %></span>
+          <% end %>
+        </span>
+        <% if child.scheduled_for %>
+          <span class="sub">Deactivation scheduled for <%= clock_stamp(child.scheduled_for) %></span>
+        <% end %>
+        <% if child.schedule_cancel_sent_at %>
+          <span class="sub">Cancelled deactivation reported <%= clock_stamp(child.schedule_cancel_sent_at) %></span>
+        <% end %>
+        <% if child.schedule_cancel_error.present? %>
+          <span class="lcite">Cancelled deactivation not reported: <%= child.schedule_cancel_error %></span>
+        <% end %>
+        <% if child.deactivated_at %>
+          <span class="sub">Deactivated <%= clock_stamp(child.deactivated_at) %></span>
+        <% end %>
+        <% if child.consent_email_sent == false %>
+          <span class="sub">COPPABot did not email the member</span>
+        <% end %>
+        <% if child.last_error.present? %>
+          <span class="lcite"><%= child.last_error %></span>
+        <% end %>
+        <span class="sub"><%= member_link(child.queued_by) %> · <%= clock_stamp(child.queued_at) %></span>
+      </span>
+      <span class="lrow-right">
+        <% if child.gave_up? %>
+          <%= gated_button("case.act", "Retry", retry_fd_case_coppa_child_path(kase, child),
+                css: "btn btn-sm", method: :post, on: kase) %>
+        <% end %>
+        <% if child.admin_url.present? %>
+          <%= link_to "Open in COPPABot", child.admin_url, class: "btn btn-sm",
+                target: "_blank", rel: "noopener noreferrer" %>
+        <% end %>
+      </span>
+    </div>
+  <% end %>
+</div>

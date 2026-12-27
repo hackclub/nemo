@@ -34,7 +34,7 @@
       <dt>Email</dt>
       <dd>
         <% emails = @traits.emails(@user_id) %>
-        <% if emails.empty? %>n/a<% elsif emails.first.text.nil? %><%= locked_note("Hidden") %><% else %><span class="mono"><%= emails.first.text %></span><% end %>
+        <% if emails.empty? %>n/a<% elsif emails.first.text.nil? %><%= locked_note("Hidden") %><% else %><%= copyable_email(emails.first.text) %><% end %>
       </dd>
       <dt>IPs</dt>
       <dd>

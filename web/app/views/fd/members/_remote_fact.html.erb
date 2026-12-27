@@ -1,0 +1,5 @@
+<% frame_options = src ? { src: src } : {} %>
+<%= turbo_frame_tag id, **frame_options do %>
+  <dt><%= label %></dt>
+  <%= tag.dd class: ("is-none" if none) do %><%= tag.span text, class: tone %><% end %>
+<% end %>

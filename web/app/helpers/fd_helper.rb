@@ -84,10 +84,19 @@ module FdHelper
   CF_EMAIL_OFF = "<!--email_off-->".html_safe
   CF_EMAIL_ON = "<!--/email_off-->".html_safe
 
-  def plain_email(address, css: "mono")
+  def copy_text(text, label:, css: "mono")
+    return nil if text.blank?
+
+    tag.button(type: "button", class: "copy-text", aria: { label: label },
+      data: { controller: "copy", action: "click->copy#write" }) do
+      tag.span(text, class: css, data: { copy_target: "source" })
+    end
+  end
+
+  def copyable_email(address, css: "mono")
     return nil if address.blank?
 
-    safe_join([CF_EMAIL_OFF, tag.span(address, class: css), CF_EMAIL_ON])
+    safe_join([CF_EMAIL_OFF, copy_text(address, label: "Copy email", css: css), CF_EMAIL_ON])
   end
 
   def identity_line(identity)
@@ -96,7 +105,7 @@ module FdHelper
     return locked_note("Identity purged") if identity.purged?
     return locked_note("No email") if identity.email.blank?
 
-    tag.span(class: "locked") { plain_email(identity.email, css: nil) }
+    tag.span(class: "locked") { copyable_email(identity.email, css: nil) }
   end
 
   def throwaway_email?(identity)
@@ -1243,7 +1252,7 @@ module FdHelper
     reports = kase.reports.to_a
     return case_roots[kase.id]&.author_user_id || kase.opened_by if reports.empty?
 
-    reports.reject(&:anonymous?).first&.reporter_user_id
+    reports.sort_by { |report| [report.received_at, report.id] }.reject(&:anonymous?).first&.reporter_user_id
   end
 
   ANONYMOUS_FACE_FILE = Rails.public_path.join("anonymous.png")
@@ -1630,6 +1639,22 @@ module FdHelper
   def thread_guard_chip(guard)
     label, tone = THREAD_GUARD_STATE.fetch(guard.state, [guard.state, "state"])
     tag.span(label, class: "state #{tone}")
+  end
+
+  COPPA_STAGE_CHIP = {
+    "queued" => ["Sending to COPPABot", "state-warn"],
+    "created" => ["In COPPABot", "state-good"],
+    "scheduled" => ["Deactivation reported", "state-good"],
+    "deactivated" => ["Deactivated, reported", "state-good"],
+    "schedule_cancelled" => ["Cancellation reported", "state-good"],
+    "failed" => ["COPPABot failed", "state-crit"]
+  }.freeze
+
+  def coppa_stage_chip(child)
+    label, tone = COPPA_STAGE_CHIP.fetch(child.stage)
+    return ["Retrying", "state-warn"] if child.failing? && !child.gave_up?
+
+    [label, tone]
   end
 
   GUARD_ENFORCEMENT_CHIP = {

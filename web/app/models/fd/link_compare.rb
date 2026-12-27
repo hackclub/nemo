@@ -92,6 +92,12 @@ module Fd
       @verdict = LinkVerdict.find_by(a_user_id: ids.min, b_user_id: ids.max)
     end
 
+    def manual
+      return @manual if defined?(@manual)
+
+      @manual = ManualLink.find_by(a_user_id: ids.min, b_user_id: ids.max)
+    end
+
     def evidence = link ? MemberLink.evidence_of(link.signals) : []
 
     def families
@@ -191,7 +197,7 @@ module Fd
 
     def watched_mark?(mark) = WATCHED_NETWORKS.include?(mark.network)
 
-    def user_ids_named = ids + [verdict&.decided_by].compact + accounts.filter_map(&:deactivated_by)
+    def user_ids_named = ids + [verdict&.decided_by, manual&.added_by].compact + accounts.filter_map(&:deactivated_by)
 
     def record_reads!
       AccessLog.record_many!(actor: @actor, subject_user_ids: ids, field_class: "links")

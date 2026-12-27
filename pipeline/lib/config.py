@@ -36,6 +36,8 @@ BOT_OPTIONAL = PIPELINE_ROLE + [
     "TZ",
 ]
 
+COPPABOT = ["COPPABOT_URL", "COPPABOT_API_TOKEN", "COPPABOT_SEND_EMAIL"]
+
 BOT_APPS = {"bot": ("relay", "nemo"), "bot.relay": ("relay",), "bot.nemo": ("nemo",)}
 
 ROLES = {
@@ -149,7 +151,7 @@ ROLES = {
             "NEMO_BOT_TOKEN",
             "SLACK_TEAM_ID",
         ],
-        "optional": BOT_OPTIONAL + [
+        "optional": BOT_OPTIONAL + COPPABOT + [
             "RELAY_APP_TOKEN",
             "RELAY_SIGNING_SECRET",
             "NEMO_APP_TOKEN",
@@ -176,7 +178,7 @@ ROLES = {
             "NEMO_BOT_TOKEN",
             "SLACK_TEAM_ID",
         ],
-        "optional": BOT_OPTIONAL + [
+        "optional": BOT_OPTIONAL + COPPABOT + [
             "NEMO_APP_TOKEN",
             "NEMO_SIGNING_SECRET",
             "RELAY_BOT_TOKEN",

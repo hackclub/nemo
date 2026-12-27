@@ -9,7 +9,7 @@ module Fd
       return redirect_to(fd_links_path(view: OLD_PAIR_VIEWS.fetch(params[:over].to_s, "certain"))) if params[:view] == "pairs"
 
       @list = LinkList.new(params)
-      @names = Names.for(@list.user_ids + @list.rows.filter_map(&:decided_by))
+      @names = Names.for(@list.user_ids + @list.rows.flat_map { |row| [row.decided_by, row.added_by] }.compact)
     end
 
     def compare
