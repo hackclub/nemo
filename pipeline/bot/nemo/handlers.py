@@ -2,7 +2,7 @@ import logging
 import threading
 
 from bot.core import access, outbox, session
-from bot.nemo import answer, views, chat, memberguards, profile, surface, thread_commands
+from bot.nemo import answer, views, chat, coppabot, memberguards, profile, surface, thread_commands
 from bot.nemo.case_actions import (
     CASE_CATEGORY,
     family_root,
@@ -67,6 +67,10 @@ def register(app, on_reply=None):
             values.get("channel_id"),
         )
 
+    def case_category(conn, case_id):
+        row = conn.execute(CASE_CATEGORY, (case_id,)).fetchone()
+        return row[0] if row else None
+
     def log_for_targets(conn, case_id, values, user_id):
         ids = views.action.targets(values)
         logged = []
@@ -75,8 +79,10 @@ def register(app, on_reply=None):
             status = memberguards.guard_status(conn, one["type_key"], target, case_id, one.get("channel_id"))
             if len(ids) > 1:
                 one["enforcement"] = views.action.DEFAULT_ENFORCEMENT.get(status["relation"], views.action.LOG_ONLY)
+            one = views.action.with_start(one, status)
             action_id = log_action(conn, case_id, one, user_id)
             guard_id = memberguards.apply_enforcement(conn, action_id, one, status, user_id)
+            coppabot.queue_for(conn, action_id, user_id)
             log_additional(conn, case_id, one, user_id, action_id)
             logged.append((action_id, guard_id))
         return logged
@@ -92,6 +98,7 @@ def register(app, on_reply=None):
         values["timezone"] = profile.timezone_name(client, body["user"]["id"])
         with session() as conn:
             values = resolve_target(conn, values, body["user"]["id"])
+            values["case_category_key"] = case_category(conn, case_id)
             guard_status = guard_status_for(conn, case_id, values)
             open_report = has_open_report(conn, case_id)
 
@@ -119,7 +126,11 @@ def register(app, on_reply=None):
 
         with session() as conn:
             values = resolve_target(conn, values, user_id)
+            values["case_category_key"] = case_category(conn, case_id)
             guard_status = guard_status_for(conn, case_id, values)
+            values = views.action.with_start(values, guard_status)
+            scheduled = memberguards.scheduled_among(conn, views.action.targets(values)) \
+                if values["starts_at"] else None
             open_report = has_open_report(conn, case_id)
 
         block_ids = {block.get("block_id") for block in view.get("blocks", [])}
@@ -139,6 +150,9 @@ def register(app, on_reply=None):
             )
         if errors:
             return ack(response_action="errors", errors=errors)
+        if scheduled:
+            return ack(response_action="errors", errors={
+                views.action.TARGET: f"{scheduled} already has a scheduled deactivation"})
 
         with session() as conn:
             allowed, refusal = access.may(conn, user_id, "case.act", case_id)

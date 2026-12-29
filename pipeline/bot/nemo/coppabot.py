@@ -9,6 +9,7 @@ from datetime import timedelta, timezone
 
 from bot.core import privileged, session
 from bot.nemo.channel import case_url
+from bot.nemo.views.action import UNDER_13
 
 log = logging.getLogger("bot.nemo")
 
@@ -53,6 +54,19 @@ WHERE subject_id = %s AND id <> %s AND coppabot_id IS NOT NULL
   AND coppabot_status IS DISTINCT FROM 'deleted'
 ORDER BY created_in_coppabot_at, id
 LIMIT 1
+"""
+
+QUEUE = """
+INSERT INTO fd.coppa_children (case_id, subject_id, guard_id, queued_by, deactivated_at)
+SELECT a.case_id, a.target_user_id, g.id, %s,
+       CASE WHEN g.enforcement_status = 'held' AND NOT g.dry_run AND g.state <> 'scheduled'
+            THEN g.opened_at END
+FROM fd.actions a
+JOIN fd.member_guards g ON g.id = a.guard_id
+WHERE a.id = %s AND a.category_key = %s AND a.reversed_at IS NULL AND a.target_user_id IS NOT NULL
+  AND g.kind = 'deactivation' AND g.state <> 'cancelled'
+ON CONFLICT (case_id, subject_id) DO NOTHING
+RETURNING id
 """
 
 RECORD_CREATED = """
@@ -268,6 +282,11 @@ def run(child):
         log.exception("nemo: coppabot child %s raised", child.id)
         fail(child, CoppabotError(f"failed: {str(failure)[:200]}", True))
     return False
+
+
+def queue_for(conn, action_id, by):
+    row = conn.execute(QUEUE, (by, action_id, UNDER_13)).fetchone()
+    return row[0] if row else None
 
 
 def note_deactivated(conn, guard_id):
