@@ -101,8 +101,8 @@ def guard_relation(guard, case_id=None):
 OPEN = """
 INSERT INTO fd.member_guards
     (kind, subject_id, channel_id, case_id, opened_by, reason, expires_at,
-     enforced_by, enforcement_status)
-VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+     enforced_by, enforcement_status, state, starts_at)
+VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
 ON CONFLICT DO NOTHING
 RETURNING id
 """
@@ -125,23 +125,36 @@ UPDATE fd.actions SET guard_id = %s WHERE id = %s AND guard_id IS NULL RETURNING
 
 
 def open_guard(conn, kind, subject_id, by, reason, channel_id=None, case_id=None,
-               expires_at=None, by_hand=False):
+               expires_at=None, by_hand=False, starts_at=None):
     enforced_by, enforcement_status = ("by_hand", "held") if by_hand else ("nemo", "pending")
     row = conn.execute(
         OPEN,
         (kind, subject_id, channel_id, case_id, by, reason, expires_at, enforced_by,
-         enforcement_status),
+         enforcement_status, "scheduled" if starts_at else "live", starts_at),
     ).fetchone()
     if row is None:
         return None
 
     audit.record(
-        conn, "member_guard", row[0], "opened", by,
+        conn, "member_guard", row[0], "scheduled" if starts_at else "opened", by,
         after={"kind": kind, "subject_id": subject_id, "channel_id": channel_id,
                "case_id": case_id, "enforced_by": enforced_by,
-               "expires_at": str(expires_at) if expires_at else None},
+               "expires_at": str(expires_at) if expires_at else None,
+               **({"starts_at": str(starts_at)} if starts_at else {})},
     )
     return row[0]
+
+
+SCHEDULED_AMONG = """
+SELECT subject_id FROM fd.member_guards
+WHERE subject_id = ANY(%s) AND kind = 'deactivation' AND state = 'scheduled'
+LIMIT 1
+"""
+
+
+def scheduled_among(conn, subject_ids):
+    row = conn.execute(SCHEDULED_AMONG, (list(subject_ids),)).fetchone()
+    return row[0] if row else None
 
 
 def attach(conn, guard_id, case_id, by):
@@ -195,6 +208,7 @@ def apply_enforcement(conn, action_id, values, status, by):
             else None,
             case_id=case_id,
             expires_at=expires_at,
+            starts_at=values.get("starts_at"),
         )
     elif choice == action.ATTACH:
         guard_id = attach(conn, existing_guard["id"], case_id, by)

@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 import yaml
 
 from bot.core import richtext
-from bot.core.formatting import short_date, short_end
+from bot.core.formatting import short_date, short_end, short_end_token
 from bot.nemo.views import edit, lengths, resolve
 from lib.paths import ACTIONS_FILE
 
@@ -60,6 +60,9 @@ MAX_TARGETS = 20
 
 NO_REASON_CATEGORIES = ("adult",)
 
+UNDER_13 = "under_13"
+UNDER_13_GRACE = dt.timedelta(hours=48)
+
 REQUIRED = "required"
 
 EMAIL = re.compile(r"\A[^@\s]+@[^@\s]+\.[^@\s]+\Z")
@@ -69,6 +72,7 @@ END_OR_DURATION = "Use End or Duration, not both"
 INVALID_DURATION = "Enter a duration such as 30m, 12h, 7d or 2w"
 UNKNOWN_EMAIL = "Member not found"
 SHARED_EMAIL = "Multiple members with this email"
+ENDS_BEFORE_START = "Select an end after the deactivation starts in 48 hours"
 
 TABLE = None
 
@@ -154,9 +158,20 @@ def queues_deactivation(values, guard_status=None):
 
 def deactivation_note(values):
     ids = targets(values)
+    when = " in 48 hours" if has_grace(values) else ""
     if len(ids) > 1:
-        return f"Deactivates {len(ids)} accounts"
-    return f"Deactivates <@{ids[0]}>" if ids else "Deactivates the account"
+        return f"Deactivates {len(ids)} accounts{when}"
+    return f"Deactivates <@{ids[0]}>{when}" if ids else f"Deactivates the account{when}"
+
+
+def has_grace(values):
+    return (values.get("category_key") or values.get("case_category_key")) == UNDER_13
+
+
+def with_start(values, guard_status=None):
+    if not (queues_deactivation(values, guard_status) and has_grace(values)):
+        return {**values, "starts_at": None}
+    return {**values, "starts_at": (values.get("submitted_at") or dt.datetime.now(dt.UTC)) + UNDER_13_GRACE}
 
 
 def guard_scope(key):
@@ -221,7 +236,7 @@ def kind_initial_option(selected_key):
 def expiry(values):
     length = lengths.duration(values.get("duration"))
     if length:
-        return (values.get("submitted_at") or dt.datetime.now(dt.UTC)) + length
+        return (values.get("starts_at") or values.get("submitted_at") or dt.datetime.now(dt.UTC)) + length
     on = values.get("expires_on")
     if not on:
         return None
@@ -602,7 +617,9 @@ def build_view(case_id, subjects=(), category=None, values=None, guard_status=No
     shown = values or initial_values(subjects, category)
     if timezone:
         shown = {**shown, "timezone": timezone}
-    submit = "Log and deactivate" if queues_deactivation(shown, guard_status) else "Log"
+    submit = "Log"
+    if queues_deactivation(shown, guard_status):
+        submit = "Log and schedule" if has_grace(shown) else "Log and deactivate"
     return {
         "type": "modal",
         "callback_id": CALLBACK,
@@ -623,6 +640,8 @@ def resolvers(values, by):
 
 def byline(values, by):
     text = "Against " + ", ".join(f"<@{one}>" for one in targets(values))
+    if values.get("starts_at"):
+        text += f", deactivates {short_end_token(values['starts_at'])}"
     until = expiry(values) if takes_expiry(values["type_key"]) else None
     if until:
         text += f" {lengths.logged_ends(until)}"
@@ -736,6 +755,10 @@ def validation_errors(values):
         return {UNTIL: f"A {label(key).lower()} needs an end date or duration."}
     if values.get("expires_time") and not values.get("expires_on"):
         return {UNTIL: "Pick a date for the end time."}
+    if values.get("starts_at") and takes_expiry(key):
+        ends = expiry(values)
+        if ends and ends <= values["starts_at"]:
+            return {UNTIL: ENDS_BEFORE_START}
     if needs_channel(key) and not values.get("channel_id"):
         return {WHERE: "Select a channel"}
     if values.get("enforcement") == EXTEND and not values.get("expires_on") and not values.get("duration"):
