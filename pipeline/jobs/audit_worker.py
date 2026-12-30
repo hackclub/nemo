@@ -16,18 +16,17 @@ from ingest.member_clusters import run as refresh_clusters
 from ingest.throwaway_domains import run as refresh_throwaway_domains
 from ingest.useragent_reparse import run as reread_agents
 from lib.db import (
-    AlreadyRunningError,
     SeededDeployment,
     SyncCancelled,
     cancel_scope,
     connect,
     refuse_if_seeded,
     set_worker,
-    instance_lock,
     clear_stale_sessions,
 )
 from lib.heartbeat import heartbeat_loop, pause_stale_lane
 from lib.paths import ENV_FILE
+from lib.turn import take_turn
 from lib.proxy_client import ProxyError
 
 WORKER = "audit_worker"
@@ -155,12 +154,16 @@ def lane(name, work, state, stopping, poll, drains=True, notified=None):
 def main():
     load_dotenv(ENV_FILE)
     set_worker(WORKER)
-    try:
-        with instance_lock(WORKER):
-            return serve()
-    except AlreadyRunningError as error:
-        print(f"{WORKER}: {error}")
-        return 1
+    stopping = threading.Event()
+
+    def stop(*_):
+        stopping.set()
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+
+    turn = take_turn(WORKER, stopping)
+    return serve(stopping) if turn else 0
 
 
 def enabled_lanes():
@@ -178,7 +181,7 @@ def enabled_lanes():
     return tuple(enabled)
 
 
-def serve():
+def serve(stopping):
     with connect() as conn:
         try:
             refuse_if_seeded(conn)
@@ -190,14 +193,7 @@ def serve():
 
     lanes = enabled_lanes()
     enabled_names = {name for name, *_ in lanes}
-    stopping = threading.Event()
     state = {name: "starting" if name in enabled_names else "off" for name, *_ in LANES}
-
-    def stop(*_):
-        stopping.set()
-
-    signal.signal(signal.SIGTERM, stop)
-    signal.signal(signal.SIGINT, stop)
 
     print(f"{WORKER}: {len(lanes)} lane(s) running")
     with heartbeat_loop(WORKER, lambda: note(state)):

@@ -204,29 +204,6 @@ class AlreadyRunningError(RuntimeError):
     pass
 
 
-@contextmanager
-def instance_lock(name: str):
-    lock_conn = connect()
-    try:
-        acquired = lock_conn.execute(
-            "SELECT pg_try_advisory_lock(%s, hashtext(%s))",
-            (SINGLETON_NAMESPACE, name),
-        ).fetchone()[0]
-        lock_conn.commit()
-        if not acquired:
-            raise AlreadyRunningError(f"another {name} holds the singleton lock")
-        try:
-            yield lock_conn
-        finally:
-            lock_conn.execute(
-                "SELECT pg_advisory_unlock(%s, hashtext(%s))",
-                (SINGLETON_NAMESPACE, name),
-            )
-            lock_conn.commit()
-    finally:
-        lock_conn.close()
-
-
 BUILD_LOCK = "dbt-build"
 BUILD_WAIT_SECONDS = 3600
 BUILD_POLL_SECONDS = 5

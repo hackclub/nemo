@@ -1,5 +1,6 @@
 import os
-import time
+import signal
+import threading
 
 from dotenv import load_dotenv
 
@@ -7,10 +8,13 @@ from ingest.member_history import (
     prepare as prepare_member_history,
     search as search_member_history,
 )
-from lib import settings
-from lib.db import SeededDeployment, connect, refuse_if_seeded, set_worker
+from lib import settings, work
+from lib.db import (
+    SeededDeployment, SyncCancelled, cancel_scope, connect, raise_if_cancelled, refuse_if_seeded, set_worker,
+)
 from lib.heartbeat import heartbeat_loop
 from lib.paths import ENV_FILE
+from lib.turn import take_turn
 
 WORKER = "member_history_worker"
 DEFAULT_POLL_SECONDS = 1800
@@ -34,6 +38,7 @@ def prepare_if_new(conn, prepared):
 def drain(conn, progress=None):
     searched = 0
     while True:
+        raise_if_cancelled()
         limit = settings.limit(conn, "member_history", "batch")
         batch_count = search_member_history(conn, limit)
         if not batch_count:
@@ -55,12 +60,27 @@ def main():
             print(f"{WORKER}: {exc}")
             raise SystemExit(1) from exc
 
+    stopping = threading.Event()
+
+    def stop(*_):
+        stopping.set()
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+
+    turn = take_turn(WORKER, stopping)
+    if turn:
+        serve(stopping, poll)
+    print(f"{WORKER}: stopped")
+
+
+def serve(stopping, poll):
     print(f"{WORKER}: draining member_history, idle poll {poll}s")
     prepared = None
-    while True:
+    while not stopping.is_set():
         state = {"note": "draining"}
         try:
-            with connect() as conn, heartbeat_loop(WORKER, lambda: state["note"]):
+            with connect() as conn, cancel_scope(stopping.is_set), heartbeat_loop(WORKER, lambda: state["note"]):
                 prepared = prepare_if_new(conn, prepared)
                 searched = drain(conn, lambda n: state.update(note=f"draining, {n} searched this wake"))
                 state["note"] = (
@@ -68,9 +88,17 @@ def main():
                 )
                 if searched:
                     print(f"{WORKER}: searched {searched} member(s)")
+        except SyncCancelled:
+            break
         except Exception as exc:
             print(f"{WORKER}: drain failed, {type(exc).__name__}: {exc}")
-        time.sleep(poll)
+        stopping.wait(poll)
+
+    try:
+        with connect() as conn:
+            work.release_mine(conn)
+    except Exception as exc:
+        print(f"{WORKER}: could not release claimed work, {type(exc).__name__}: {exc}")
 
 
 if __name__ == "__main__":

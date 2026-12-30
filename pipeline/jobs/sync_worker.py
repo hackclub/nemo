@@ -1,4 +1,5 @@
 import os
+import signal
 import threading
 import time
 from contextlib import contextmanager
@@ -18,6 +19,7 @@ from jobs.nightly_sync import (
 from lib import settings
 from lib.heartbeat import heartbeat_loop
 from lib.proxy_client import ProxyClient
+from lib.turn import take_turn
 from lib.db import (
     record_heartbeat,
     set_worker,
@@ -284,8 +286,16 @@ def run_scheduled(label="scheduled"):
         print(f"sync worker: {label} run failed {type(exc).__name__}: {exc}")
 
 
+def quit_now(*_):
+    # Unwinding would record a half-done nightly run as failed, and failed runs are not caught up.
+    # Left running, the next worker marks it abandoned and starts it again.
+    os._exit(0)
+
+
 def main():
     load_dotenv(ENV_FILE)
+    signal.signal(signal.SIGTERM, quit_now)
+    turn = take_turn(WORKER, threading.Event(), on_lost=quit_now)  # noqa: F841
     with connect() as conn:
         try:
             refuse_if_seeded(conn)

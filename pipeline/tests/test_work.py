@@ -2,7 +2,6 @@ import re
 import inspect
 from unittest import mock
 
-import pytest
 
 from lib import work
 
@@ -58,66 +57,6 @@ def test_revive_sql_selects_dead_items_excluding_entity_errors_and_refusals():
     assert "WHERE  state = 'dead'" in work.REVIVE_SQL
     assert "left(coalesce(last_error, ''), 7) <> 'entity:'" in work.REVIVE_SQL
     assert "<> ALL(%(refusals)s::text[])" in work.REVIVE_SQL
-
-
-def test_instance_lock_uses_session_advisory_lock_in_singleton_namespace():
-    from lib import db
-
-    assert db.SINGLETON_NAMESPACE == 8571
-    source = inspect.getsource(db.instance_lock)
-    assert "pg_try_advisory_lock" in source
-    assert "pg_advisory_xact_lock" not in source
-    assert "pg_advisory_unlock" in source
-    assert "lock_conn.close()" in source
-
-
-def test_instance_lock_when_lock_taken_raises_already_running_error():
-    from lib import db
-
-    class LockTakenConn:
-        def execute(self, *_args):
-            return self
-
-        def fetchone(self):
-            return (False,)
-
-        def commit(self):
-            pass
-
-        def close(self):
-            self.closed = True
-
-    conn = LockTakenConn()
-    with mock.patch.object(db, "connect", lambda *a, **k: conn):
-        with pytest.raises(db.AlreadyRunningError, match="holds the singleton lock"):
-            with db.instance_lock("archive_worker"):
-                raise AssertionError("the body must not run")
-    assert getattr(conn, "closed", False)
-
-
-def test_instance_lock_when_free_runs_body_then_unlocks_and_closes():
-    from lib import db
-
-    calls = []
-
-    class FreeLockConn:
-        def execute(self, sql, *_args):
-            calls.append("lock" if "try_advisory" in sql else "unlock")
-            return self
-
-        def fetchone(self):
-            return (True,)
-
-        def commit(self):
-            pass
-
-        def close(self):
-            calls.append("close")
-
-    with mock.patch.object(db, "connect", lambda *a, **k: FreeLockConn()):
-        with db.instance_lock("archive_worker"):
-            calls.append("body")
-    assert calls == ["lock", "body", "unlock", "close"]
 
 
 def test_sweep_stale_runs_sql_has_two_placeholders_and_no_format():
@@ -207,7 +146,6 @@ def test_revive_sql_resets_attempts_and_lapses():
 
 
 def test_stale_after_hours_exceeds_nightly_budget_else_returns_default():
-    from unittest import mock
 
     from lib import db
 
@@ -229,7 +167,6 @@ def test_sweep_stale_runs_source_uses_stale_after_hours_when_max_age_is_none():
 
 def test_build_wait_seconds_reads_env_override_else_returns_default():
     import os
-    from unittest import mock
 
     from lib import db
 
